@@ -188,6 +188,23 @@ Changing the payload for that same intent is refused. Ordinary API-key workflows
 keep the execution-item behavior described above. Both use the same public
 node, API and reusable credential.
 
+## Website lead intake
+
+Add **Totem Studio Lead Intake Trigger** and set **Team Name** to the workspace
+slug and **Team ID** to the workspace ID. n8n displays the test and production
+POST URLs, ending in `/{team-slug}-website-form`. Totem can discover the workflow
+in the workspace's lead webhook picker when the n8n workflow is available in MCP.
+
+Send a nonempty JSON object. The trigger emits the configured `teamId`,
+`sourceEventId`, `receivedAt`, and the original payload in `form`. Set
+`sourceEventId` or `X-Submission-ID` to a stable ID across delivery retries.
+Connect the trigger to the lead handling steps that should run on receipt.
+
+For browser forms, the public mode supports allowed origins and an optional
+honeypot. For server submissions, **API Key (Server Only)** uses a dedicated
+**Totem Studio Lead Intake Webhook API** credential, separate from the public
+API connection. Send that secret as `X-API-Key` or `Authorization: Bearer`.
+
 ## Lifecycle events
 
 Add **Totem Studio Events** and select the same API credential and authorized

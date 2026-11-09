@@ -10,7 +10,9 @@ export const PUBLIC_PACKAGE_REPOSITORY = 'https://github.com/totem-studio/n8n-no
 export const PUBLIC_PACKAGE_ENTRIES = [
 	{ source: 'public/TotemStudio.entry.ts', output: 'dist/nodes/TotemStudio/TotemStudioPublic.node', kind: 'nodes', name: 'totemStudioPublic' },
 	{ source: 'public/TotemStudioEventTrigger.entry.ts', output: 'dist/nodes/TotemStudio/TotemStudioEventTrigger.node', kind: 'nodes', name: 'totemStudioEventTrigger' },
+	{ source: 'public/TotemStudioLeadIntakeTrigger.entry.ts', output: 'dist/nodes/TotemStudio/TotemStudioLeadIntakeTrigger.node', kind: 'nodes', name: 'totemStudioLeadIntakeTrigger' },
 	{ source: 'public/TotemStudioPublicApi.entry.ts', output: 'dist/credentials/TotemStudioPublicApi.credentials', kind: 'credentials', name: 'totemStudioPublicApi' },
+	{ source: 'public/TotemStudioLeadIntakeWebhookApi.entry.ts', output: 'dist/credentials/TotemStudioLeadIntakeWebhookApi.credentials', kind: 'credentials', name: 'totemStudioLeadIntakeWebhookApi' },
 ];
 export function publicNodeCodex(packageName, nodeName) {
 	return { node: `${packageName}.${nodeName}`, nodeVersion: '1.0', codexVersion: '1.0', categories: ['Communication', 'Sales'],

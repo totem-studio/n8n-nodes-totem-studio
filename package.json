@@ -36,10 +36,12 @@
     "strict": true,
     "nodes": [
       "dist/nodes/TotemStudio/TotemStudioPublic.node.js",
-      "dist/nodes/TotemStudio/TotemStudioEventTrigger.node.js"
+      "dist/nodes/TotemStudio/TotemStudioEventTrigger.node.js",
+      "dist/nodes/TotemStudio/TotemStudioLeadIntakeTrigger.node.js"
     ],
     "credentials": [
-      "dist/credentials/TotemStudioPublicApi.credentials.js"
+      "dist/credentials/TotemStudioPublicApi.credentials.js",
+      "dist/credentials/TotemStudioLeadIntakeWebhookApi.credentials.js"
     ]
   },
   "peerDependencies": {

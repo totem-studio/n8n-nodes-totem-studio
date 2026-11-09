@@ -14,8 +14,8 @@ export async function smokePublicPackage(directory = PUBLIC_PACKAGE_DIRECTORY, h
 	const loader = new PackageDirectoryLoader(resolve(directory));
 	await loader.loadAll();
 	assert.equal(loader.packageName, 'n8n-nodes-totem-studio');
-	assert.deepEqual(Object.keys(loader.nodeTypes), ['totemStudioPublic', 'totemStudioEventTrigger']);
-	assert.deepEqual(Object.keys(loader.credentialTypes), ['totemStudioPublicApi']);
+	assert.deepEqual(Object.keys(loader.nodeTypes), ['totemStudioPublic', 'totemStudioEventTrigger', 'totemStudioLeadIntakeTrigger']);
+	assert.deepEqual(Object.keys(loader.credentialTypes), ['totemStudioPublicApi', 'totemStudioLeadIntakeWebhookApi']);
 	const node = loader.nodeTypes.totemStudioPublic.type;
 	const credential = loader.credentialTypes.totemStudioPublicApi.type;
 	assert.equal(node.description.hidden, undefined);
@@ -28,6 +28,10 @@ export async function smokePublicPackage(directory = PUBLIC_PACKAGE_DIRECTORY, h
 	assert.deepEqual(trigger.description.credentials, node.description.credentials);
 	assert.deepEqual(credential.properties.map(property => property.name), ['apiAccessNotice', 'accessToken']);
 	assert.deepEqual(credential.supportedNodes, ['totemStudioPublic', 'totemStudioEventTrigger']);
+	const intakeTrigger = loader.nodeTypes.totemStudioLeadIntakeTrigger.type;
+	const webhookCredential = loader.credentialTypes.totemStudioLeadIntakeWebhookApi.type;
+	assert.equal(typeof intakeTrigger.webhook, 'function');
+	assert.deepEqual(webhookCredential.supportedNodes, ['totemStudioLeadIntakeTrigger']);
 	assert.equal(credential.test.request.baseURL, 'https://api.totemstudio.ai');
 	return { packageName: loader.packageName, nodeTypes: Object.keys(loader.nodeTypes), credentialTypes: Object.keys(loader.credentialTypes), packageVersion: loader.packageJson.version };
 }
