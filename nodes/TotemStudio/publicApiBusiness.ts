@@ -24,6 +24,20 @@ const familyRouting = nullable(value => shape(value, { instruction: nullable(str
 }, ['office', 'name', 'coverage', 'preferred_language', 'boards']), 50) }, ['instruction', 'offices']));
 const names = (key: (value: string) => boolean, value: (value: unknown) => boolean) => (input: unknown) => record(input)
 	&& Object.keys(input).length <= 100 && Object.entries(input).every(([name, field]) => key(name) && value(field));
+const holdedDay = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value);
+const holdedQuote = (value: unknown) => shape(value, {
+	reference: string(100, 1), status: one('pending', 'accepted', 'partial', 'cancelled', 'rejected', 'overdue'),
+	date: nullable(holdedDay), validUntil: nullable(holdedDay), total: nullable(string(24, 1)), currency: nullable(string(3, 3)),
+}, ['reference', 'status', 'date', 'validUntil', 'total', 'currency']);
+const holdedCase = (value: unknown) => shape(value, {
+	kind: one('project', 'opportunity'), reference: nullable(string(100, 1)), title: nullable(string(100, 1)), status: nullable(one('archived', 'open', 'won', 'lost')),
+}, ['kind', 'reference', 'title', 'status']);
+const holdedRecords = (value: unknown) => shape(value, {
+	status: one('verification_required', 'not_verified', 'unavailable', 'ok'),
+	estimates: nullable(field => shape(field, { items: array(holdedQuote, 5), complete: boolean }, ['items', 'complete'])),
+	cases: nullable(array(holdedCase, 5)), casesComplete: boolean,
+}, ['status', 'estimates', 'cases', 'casesComplete']) && (value.status === 'ok'
+	|| value.estimates === null && value.cases === null && value.casesComplete === false);
 const variables = names(key => key.length > 0 && key.length <= 100, string(2_000, 1));
 function messageBody(value: unknown, hosted: boolean): boolean {
 	if (!shape(value, { target: record, content: record }, ['target', 'content'])) return false;
@@ -72,7 +86,11 @@ export function validBusinessRequest(operation: string, value: unknown, hosted: 
 		case 'calls.options': return shape(value, { lead_id: lead }, ['lead_id']);
 		case 'calls.start': return shape(value, { lead_id: lead, binding_reference: reference('tcall1'), consent_confirmed: literal(true), objective: string(4_000) }, ['lead_id', 'binding_reference', 'consent_confirmed']);
 		case 'calls.transcript': case 'calls.recording': return value === undefined;
-		case 'crm.context': return shape(value, { lead_id: lead, conversation_id: conversation, include_notes: boolean, include_custom_values: boolean,
+		case 'crm.context':
+			if (record(value) && Object.prototype.hasOwnProperty.call(value, 'holded_records')) return hosted && shape(value, {
+				holded_records: field => shape(field, { access_code: item => typeof item === 'string' && /^\d{12}$/u.test(item) }),
+			}, ['holded_records']);
+			return shape(value, { lead_id: lead, conversation_id: conversation, include_notes: boolean, include_custom_values: boolean,
 			include_messages: boolean, include_calls: boolean, include_payments: boolean, include_recordings: boolean, include_attachments: boolean, representation: literal('model') });
 		case 'messages.channels': case 'bookings.cancel': return shape(value, {});
 		case 'messages.send': return messageBody(value, hosted);
@@ -180,8 +198,9 @@ export function projectBusinessResponse(operation: string, value: IDataObject, s
 			if (data.object !== 'crm_context' || !record(data.team) || !opaque('team')(data.team.id) || !(data.lead === null || record(data.lead)
 				&& data.lead.object === 'lead_source' && lead(data.lead.id) && sourceEtag('lrs1')(data.lead.etag)) || !record(data.coverage)
 				|| !shape(data.source_contact, { phone: nullable(string(80, 1)) }, ['phone'])
-				|| data.family_routing !== undefined && !familyRouting(data.family_routing)) return undefined;
-			return copy(data, ['object', 'conversation_id', 'call_id', 'source_contact', 'lead', 'team', 'notes', 'notes_has_more', 'custom_values', 'automation', 'pipeline', 'runtime', 'family_routing', 'messages', 'calls', 'payments', 'coverage', 'model_context']);
+				|| data.family_routing !== undefined && !familyRouting(data.family_routing)
+				|| data.holded_records !== undefined && !holdedRecords(data.holded_records)) return undefined;
+			return copy(data, ['object', 'conversation_id', 'call_id', 'source_contact', 'lead', 'team', 'notes', 'notes_has_more', 'custom_values', 'automation', 'pipeline', 'runtime', 'family_routing', 'messages', 'calls', 'payments', 'coverage', 'model_context', 'holded_records']);
 		case 'messages.channels':
 			if (data.object !== 'message_channels' || !list('channels', 100, row => record(row) && typeof row.reference === 'string'
 				&& /^mch1_[a-f0-9]{64}$/u.test(row.reference) && one('whatsapp', 'facebook', 'instagram', 'tiktok', 'email', 'sms', 'chatbot')(row.channel_type) && string(300, 1)(row.name))) return undefined;

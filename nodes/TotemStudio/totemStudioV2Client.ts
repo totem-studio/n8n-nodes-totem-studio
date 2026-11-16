@@ -55,7 +55,8 @@ export type TotemStudioV2ErrorCode =
 	| 'idempotency_in_progress'
 	| 'precondition_failed'
 	| 'rate_limited'
-	| 'resync_required';
+	| 'resync_required'
+	| 'tool_arguments_missing';
 const ERROR_MESSAGES: Record<TotemStudioV2ErrorCode, string> = {
 	capability_denied: 'This Totem Studio connection does not allow that operation.',
 	conflict:
@@ -74,6 +75,10 @@ const ERROR_MESSAGES: Record<TotemStudioV2ErrorCode, string> = {
 	precondition_failed: 'The resource version changed. Read its current version and review the change before submitting it again.',
 	rate_limited: 'This Totem Studio connection has reached its request limit. Try again later.',
 	resync_required: 'The saved cursor is no longer usable. Restart synchronization for this team.',
+	// Local to the AI-agent tool path: nothing was sent to Totem Studio, so this
+	// must never read as a server rejection, and the agent can correct the call.
+	tool_arguments_missing:
+		'This tool call did not include its Fields argument, so nothing was sent to Totem Studio. Call the tool again with every field inside one Fields JSON object.',
 };
 
 export class TotemStudioV2ClientError extends Error {
@@ -159,7 +164,7 @@ async function request(
 		deletedNote?: string;
 		expectedStatus?: number;
 		writeContext?: string;
-		observationTimeoutMs?: number;
+		timeoutMs?: number;
 	},
 	credentialType = TOTEM_STUDIO_V2_CREDENTIAL,
 ): Promise<ApiResponse> {
@@ -187,7 +192,7 @@ async function request(
 		...(input.query && Object.keys(input.query).length ? { qs: input.query } : {}),
 		json: true,
 		returnFullResponse: true,
-		timeout: input.observationTimeoutMs ?? 20_000,
+		timeout: input.timeoutMs ?? 20_000,
 		disableFollowRedirect: true,
 		sendCredentialsOnCrossOriginRedirect: false,
 	};
@@ -242,6 +247,7 @@ export interface TotemStudioV2Identity {
 export async function getTotemStudioV2Identity(
 	context: Context,
 	credentialType = TOTEM_STUDIO_V2_CREDENTIAL,
+	options: { includeTeamLabels?: boolean } = {},
 ): Promise<TotemStudioV2Identity> {
 	const me = await request(context, { path: '/me' }, credentialType);
 	if (
@@ -271,7 +277,8 @@ export async function getTotemStudioV2Identity(
 		if (authorizedTeams.length) throw new TotemStudioV2ClientError('gateway_contract_error');
 		return identity;
 	}
-	if (!identity.capabilities.includes('teams:read')) return identity;
+	// Pollers need fresh permitted IDs and scopes from /me, not display labels.
+	if (options.includeTeamLabels === false || !identity.capabilities.includes('teams:read')) return identity;
 	const listed = await request(context, { path: '/teams' }, credentialType);
 	const teams = assertList(listed.data).map((team) => {
 		if (
@@ -365,9 +372,14 @@ export async function executeTotemStudioV2Operation(
 		context,
 		{
 			path: registration.path.replace('{id}', input.id ?? '').replace('{note}', input.note ?? ''),
-			...(registration.team ? { team: input.team } : {}),
-			...(input.executionAuthority ? { writeContext: input.executionAuthority.token } : {}),
-			...(input.observationTimeoutMs !== undefined ? { observationTimeoutMs: input.observationTimeoutMs } : {}),
+			// Hosted requests must send the team verified by the executed ingress,
+			// even when the route also identifies a resource by its opaque ID.
+			...(input.executionAuthority
+				? { team: input.executionAuthority.apiTeamId, writeContext: input.executionAuthority.token }
+				: registration.team ? { team: input.team } : {}),
+			// The CRM context worker can take up to 25 seconds before the edge answers.
+			...(registration.apiOperation === 'crm.context' ? { timeoutMs: 30_000 }
+				: input.observationTimeoutMs !== undefined ? { timeoutMs: input.observationTimeoutMs } : {}),
 			...(registration.kind === 'search'
 				? ({
 						method: 'POST',

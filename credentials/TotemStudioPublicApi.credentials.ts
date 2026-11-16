@@ -7,6 +7,8 @@ export class TotemStudioPublicApi implements ICredentialType {
 	displayName = 'Totem Studio Public API';
 	icon: Icon = { light: 'file:totemStudio.svg', dark: 'file:totemStudio.dark.svg' };
 	documentationUrl = 'https://totemstudio.ai/developers/authentication';
+	// Only supported Totem nodes may use this key; the generic HTTP Request node cannot send it to arbitrary hosts.
+	restrictToSupportedNodes = true as const;
 	properties = publicApiCredentialProperties('apiAccessNotice');
 	authenticate = publicApiAuthentication();
 	test = publicApiConnectionTest();

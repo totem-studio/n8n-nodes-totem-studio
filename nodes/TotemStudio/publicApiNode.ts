@@ -6,7 +6,7 @@ import type {
 	INodeProperties,
 } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
-import { cleanString, shouldContinueOnError, composeContactAtMs } from './publicApiUtils';
+import { cleanString, shouldContinueOnError, composeContactAtMs, isAgentToolExecution } from './publicApiUtils';
 import {
 	buildTotemStudioV2ErrorResult,
 	executeTotemStudioV2Operation,
@@ -27,7 +27,7 @@ import { preparePublicApiWrite, preflightPublicApiWrite, publicApiFields } from 
 import { INHERIT_TOTEM_EXECUTION_CONTEXT } from './runtimeExecutionContext';
 import { resolvePublicApiExecutionContext } from './publicApiExecutionContext';
 import { waitForPublicApiOperation, type PublicApiOperationObservation } from './publicApiOperationWait';
-import { validBookingActionEtag, validSourceEtag } from './publicApiBusiness';
+import { validBookingActionEtag, validBusinessRequest, validSourceEtag } from './publicApiBusiness';
 import { resolvePreparedVisitorResponse, formatPreparedVisitorResponse, PreparedVisitorResponseError, type PublicVisitorResponse } from './publicPreparedResponse';
 
 type Show = Record<string, Array<string | number | boolean>>;
@@ -36,6 +36,72 @@ interface PublicApiNodeOptions {
 	show?: Show;
 	credentialType?: string;
 	resource?: string;
+}
+
+/** Agent placeholder texts of published canonical Chat graphs: Chat55+ (required string) and Chat53/54 (spread 'json'). */
+const STRING_FIELDS_PLACEHOLDER = "$fromAI('Fields', \"Required: a string containing exactly one JSON object matching this public request schema.";
+const HISTORICAL_FIELDS_PLACEHOLDER = "...$fromAI('Fields', \"One JSON object matching this actual public request schema.";
+
+/** Input fields the Agent may emit flat instead of inside Fields, per published operation. */
+function flatFieldKeys(resource: string, operation: string): string[] {
+	if (resource === 'booking' && operation === 'forLead') return ['lead_id', 'from_at', 'to_at'];
+	if (resource === 'booking' && operation === 'availability')
+		return ['lead_id', 'service_id', 'option', 'from_at', 'to_at', 'additional_services', 'party_size', 'resource_units', 'booking_page'];
+	// The booking writes that follow availability in the same turn. The Agent
+	// that flattened availability flattens these too; the API still validates
+	// the offer, ownership and current execution, and idempotency still applies.
+	if (resource === 'booking' && operation === 'create') return ['lead_id', 'offer', 'customer_name', 'notes', 'payment_reference'];
+	if (resource === 'booking' && operation === 'reschedule') return ['starts_at'];
+	if (resource === 'bookingService' && operation === 'options') return ['query', 'limit', 'cursor'];
+	if (resource === 'library' && operation === 'list') return ['query', 'type', 'language', 'limit', 'cursor'];
+	if (resource === 'library' && operation === 'get') return ['reference'];
+	return [];
+}
+
+function readPublicApiFields(
+	context: IExecuteFunctions, index: number, name: string, resource: string, operation: string, read: () => unknown,
+	state: { fieldsArgumentMissing?: boolean } = {},
+): IDataObject {
+	const node = context.getNode();
+	const expression = node.parameters?.[name];
+	const stringFields = typeof expression === 'string' && expression.includes(STRING_FIELDS_PLACEHOLDER);
+	const historicalFields = typeof expression === 'string' && expression.includes(HISTORICAL_FIELDS_PLACEHOLDER);
+	// Published Chat graphs declare Fields. Read only actual Agent placeholders,
+	// never merged workflow input.
+	if (isAgentToolExecution(context) && (stringFields || historicalFields)) {
+		const args = context.evaluateExpression(
+			"{{ ({ canonical: $fromAI('Fields'), lowercase: $fromAI('fields'), body: $fromAI('body'), string: $fromAI('string') }) }}", index,
+		) as { canonical?: unknown; lowercase?: unknown; body?: unknown; string?: unknown };
+		const aliases = [args.lowercase, args.body, args.string].filter(value => value !== undefined);
+		if (args.canonical === undefined && aliases.length) {
+			const [value] = aliases;
+			if (aliases.length !== 1 || typeof value !== 'string')
+				throw new TotemStudioV2ClientError('invalid_request', 400);
+			const fields = publicApiFields(value, node);
+			return operation === 'upsert' && expression.startsWith("={{ (() => { const fields = JSON.parse($fromAI('Fields',")
+				? { ...fields, origin: 'inbound', response_view: 'source' }
+				: fields;
+		}
+		// The Agent also emits flat arguments for these published reads.
+		// Read only this operation's input fields from the tool invocation. The
+		// API still validates values, current execution and ownership.
+		const flatKeys = flatFieldKeys(resource, operation);
+		if (args.canonical === undefined && flatKeys.length) {
+			const flat = context.evaluateExpression(
+				`{{ ({ ${flatKeys.map(key => `${key}: $fromAI('${key}')`).join(', ')} }) }}`, index,
+			) as IDataObject;
+			const fields = Object.fromEntries(Object.entries(flat).filter(([, value]) => value !== undefined));
+			if (Object.keys(fields).length) return fields;
+		}
+		if (args.canonical === undefined) {
+			// Chat55+ requires Fields, so its absence is never a valid empty body.
+			if (stringFields) throw new TotemStudioV2ClientError('tool_arguments_missing', undefined, true);
+			// Chat53/54 spreads a missing Fields into {}; only the business
+			// contract can tell an intentional empty body from a lost one.
+			state.fieldsArgumentMissing = true;
+		}
+	}
+	return publicApiFields(read(), node);
 }
 
 const RESOURCES = [
@@ -375,9 +441,10 @@ export async function executeTotemPublicApi(
 			if (registration.conditional && !(registration.bookingAction ? validBookingActionEtag(ifMatch)
 				: registration.customValues ? validCustomValuesEtag(ifMatch) : validResourceEtag(ifMatch, note ?? id)))
 				throw new TotemStudioV2ClientError('invalid_request', 400);
+			const fieldsState: { fieldsArgumentMissing?: boolean } = {};
 			let body = registration.body === 'empty' ? {}
 				: registration.body === 'fields' || registration.kind === 'mutation' && registration.method !== 'DELETE'
-					? publicApiFields(get('fields', '{}'), context.getNode()) : undefined;
+					? readPublicApiFields(context, index, parameterName('fields', options.prefix), resource, operation, () => get('fields', '{}'), fieldsState) : undefined;
 			if (resource === 'crm' && operation === 'scheduleContact') {
 				const mode = get('scheduleTimeMode', 'iso');
 				if (mode !== 'iso' && mode !== 'local') throw new TotemStudioV2ClientError('invalid_request', 400);
@@ -395,6 +462,10 @@ export async function executeTotemPublicApi(
 					body = { ...body, contact_at: new Date(composed.ms).toISOString() };
 				}
 			}
+			const businessOperation = registration.endpoint ?? registration.apiOperation;
+			if (fieldsState.fieldsArgumentMissing && businessOperation
+				&& !validBusinessRequest(businessOperation, body, true) && !validBusinessRequest(businessOperation, body, false))
+				throw new TotemStudioV2ClientError('tool_arguments_missing', undefined, true);
 			if (registration.sourceCondition && ifMatch !== undefined && !validSourceEtag(ifMatch, body?.lead_id))
 				throw new TotemStudioV2ClientError('invalid_request', 400);
 			if (registration.kind === 'knowledge') {

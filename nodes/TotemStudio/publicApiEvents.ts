@@ -33,7 +33,7 @@ function readState(value: unknown): EventState | undefined {
 export async function pollTotemStudioEvents(context: IPollFunctions): Promise<INodeExecutionData[][] | null> {
 	try {
 		const began = Date.now();
-		const identity = await getTotemStudioV2Identity(context, 'totemStudioPublicApi');
+		const identity = await getTotemStudioV2Identity(context, 'totemStudioPublicApi', { includeTeamLabels: false });
 		const selected = context.getNodeParameter('teamId', '');
 		const team = typeof selected === 'string' && selected ? selected : identity.teams.length === 1 ? identity.teams[0]!.id : '';
 		if (!validPublicId(team, 'team') || identity.principalKind || !identity.capabilities.includes('events:read') || !identity.teams.some(row => row.id === team))

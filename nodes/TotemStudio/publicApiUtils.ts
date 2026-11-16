@@ -74,7 +74,7 @@ export const AI_TOOL_CONNECTION = 'ai_tool';
  * (n8n 2.37.10, `execute-context.ts`), and the engine marks it instead by
  * setting `node.rewireOutputLogTo = 'ai_tool'` (`requests-response.ts`). Missing
  * that mark made the node throw rather than return a readable tool result
- * (Tu Hipoteca Ideal, execution 71623, 2026-10-04). Both are checked; the
+ * (observed in a production execution, 2026-10-04). Both are checked; the
  * method is feature-detected for runtimes that predate it.
  */
 export function isAgentToolExecution(ctx: {

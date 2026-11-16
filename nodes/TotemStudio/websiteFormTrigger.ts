@@ -75,9 +75,9 @@ export const websiteFormProperties: INodeProperties[] = [
 		noDataExpression: true,
 		required: true,
 		default: '',
-		placeholder: 'Lovella Beauty',
+		placeholder: 'Acme Clinic',
 		description:
-			'Human-readable team name. It is auto-slugified for the webhook URL (for example, "Lovella Beauty" → lovella-beauty-website-form).',
+			'Human-readable team name. It is auto-slugified for the webhook URL (for example, "Acme Clinic" → acme-clinic-website-form).',
 	},
 	{
 		displayName: 'Team ID',
@@ -86,7 +86,7 @@ export const websiteFormProperties: INodeProperties[] = [
 		noDataExpression: true,
 		required: true,
 		default: '',
-		placeholder: 'PHcjfinlfIH7UduFp2Np',
+		placeholder: 'YOUR_TEAM_ID',
 		description:
 			'Totem Studio team document ID. The trigger takes teamId from this workflow setting.',
 	},

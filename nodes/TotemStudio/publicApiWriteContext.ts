@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { IDataObject, IExecuteFunctions, INode } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import { TotemStudioV2ClientError } from './totemStudioV2Client';
 import type { PublicApiExecutionAuthority } from './publicApiExecutionContext';
 
@@ -8,6 +8,8 @@ interface WriteAttempt {
 	fingerprint: string;
 	key: string;
 	unknown?: boolean;
+	agentSource?: string;
+	replayedFrom?: string;
 }
 type WriteCache = Record<string, WriteAttempt>;
 const fallbackContexts = new WeakMap<IExecuteFunctions, WriteCache>();
@@ -38,6 +40,17 @@ function tenantSlot(context: IExecuteFunctions, index: number, operation: unknow
 		: (typeof context.getExecuteData === 'function' ? context.getExecuteData().runIndex : 0) ?? 0;
 	return `${run}:${index}:${String(operation)}`;
 }
+function hostedAgentRun(context: IExecuteFunctions, node: INode): number | undefined {
+	if (node.rewireOutputLogTo !== NodeConnectionTypes.AiTool || typeof context.getExecuteData !== 'function') return undefined;
+	// Source ancestry has already been verified. The engine assigns this run
+	// index when it queues the tool, independently of inputs and provider IDs.
+	const frame = context.getExecuteData();
+	const run = frame.runIndex;
+	if (frame.node.id === node.id && frame.metadata?.preserveSourceOverwrite === true
+		&& !frame.metadata.nodeWasResumed && typeof run === 'number' && Number.isSafeInteger(run) && run >= 0) return run;
+	return undefined;
+}
+const hostedKey = (parts: Array<string | number>) => 'hst_' + createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 const fingerprintOf = (request: IDataObject) => createHash('sha256').update(JSON.stringify(canonical(request))).digest('hex');
 function checkPrevious(previous: WriteAttempt | undefined, fingerprint: string, explicitKey: string): void {
 	if (!previous) return;
@@ -65,23 +78,45 @@ export function preparePublicApiWrite(
 	// Normal n8n stack entries omit executeData.runIndex. The data proxy carries
 	// the engine's actual run index, including repeated Loop Over Items runs.
 	let stable: string | undefined;
+	let agentSource: string | undefined;
 	if (executionAuthority) {
-		const nodeId = context.getNode().id;
+		const node = context.getNode(), nodeId = node.id;
 		if (typeof nodeId !== 'string' || !nodeId || nodeId.length > 256)
 			throw new TotemStudioV2ClientError('invalid_request', 400);
 		const parts: Array<string | number> = [executionAuthority.principalId, executionAuthority.rawTeamId,
 			executionAuthority.executionId, nodeId, String(request.resource), String(request.operation), index];
-		// Preserve every original no-reference key byte. Only the verified engine
-		// invocation distinguishes separate auxiliary intents in this same source.
-		if (executionAuthority.auxiliaryExecutionRef) parts.push(executionAuthority.auxiliaryExecutionRef.invocationId);
-		stable = 'hst_' + createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+		if (executionAuthority.auxiliaryExecutionRef) {
+			stable = hostedKey([...parts, executionAuthority.auxiliaryExecutionRef.invocationId]);
+		} else {
+			const firstKey = hostedKey(parts);
+			const run = hostedAgentRun(context, node);
+			if (run !== undefined && !explicitKey) agentSource = firstKey;
+			// Keep the original first key, including operations accepted before
+			// rollout. Another call to the same tool gets its own engine slot.
+			stable = run ? hostedKey([...parts, 'agent-tool-run', run]) : firstKey;
+		}
 	}
 	const slot = stable ?? tenantSlot(context, index, request.operation);
 	const fingerprint = fingerprintOf(request);
-	const previous = cache[slot];
+	const saved = cache[slot];
+	const previous = saved?.replayedFrom ? cache[saved.replayedFrom] : saved;
 	checkPrevious(previous, fingerprint, explicitKey);
 	if (previous) return previous;
-	const attempt = { fingerprint, key: explicitKey || stable || randomUUID() };
+
+	if (agentSource !== undefined && slot !== agentSource) {
+		// Repeating the same request in another model call reconciles the same
+		// effect, including an ambiguous outcome. Keep one mutable stored
+		// attempt so a resumed execution cannot lose its unknown-outcome fence.
+		const original = Object.entries(cache).find(([key, attempt]) =>
+			(key === agentSource || attempt.agentSource === agentSource) && attempt.fingerprint === fingerprint);
+		if (original) {
+			const [replayedFrom, attempt] = original;
+			cache[slot] = { fingerprint, key: attempt.key, replayedFrom };
+			checkPrevious(attempt, fingerprint, explicitKey);
+			return attempt;
+		}
+	}
+	const attempt = { fingerprint, key: explicitKey || stable || randomUUID(), ...(agentSource ? { agentSource } : {}) };
 	cache[slot] = attempt;
 	return attempt;
 }
