@@ -6,6 +6,7 @@ import type {
 	IPollFunctions,
 } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
+import { canRetryWithinExecution, deferredFirstReplySeconds, transientCrmReadFailure } from './publicApiRequestRecovery';
 import { getHttpStatusCode } from './publicApiUtils';
 import { resolveTotemStudioV2Operation } from './totemStudioV2Operations';
 import type { PublicApiExecutionAuthority } from './publicApiExecutionContext';
@@ -42,6 +43,7 @@ export function validPublicId(value: unknown, prefix: string, maximum = 128): va
 }
 
 export type TotemStudioV2ErrorCode =
+	| 'admission_deferred'
 	| 'capability_denied'
 	| 'conflict'
 	| 'gateway_contract_error'
@@ -58,6 +60,7 @@ export type TotemStudioV2ErrorCode =
 	| 'resync_required'
 	| 'tool_arguments_missing';
 const ERROR_MESSAGES: Record<TotemStudioV2ErrorCode, string> = {
+	admission_deferred: 'Totem Studio temporarily declined this first reply before accepting the operation. Retry the same request with its original idempotency key.',
 	capability_denied: 'This Totem Studio connection does not allow that operation.',
 	conflict:
 		'Totem Studio could not apply the request because the resource changed. Refresh it and try again.',
@@ -103,6 +106,7 @@ export function totemStudioV2ErrorCause(error: unknown): TotemStudioV2ClientErro
 }
 
 function errorFromHttp(error: unknown): TotemStudioV2ClientError {
+	if (error instanceof TotemStudioV2ClientError) return error;
 	const status = getHttpStatusCode(error);
 	const response = isRecord(error) && isRecord(error.response) ? error.response : {};
 	const body = isRecord(response.data)
@@ -165,6 +169,8 @@ async function request(
 		expectedStatus?: number;
 		writeContext?: string;
 		timeoutMs?: number;
+		retryCrmRead?: boolean;
+		hostedFirstReply?: boolean;
 	},
 	credentialType = TOTEM_STUDIO_V2_CREDENTIAL,
 ): Promise<ApiResponse> {
@@ -192,16 +198,33 @@ async function request(
 		...(input.query && Object.keys(input.query).length ? { qs: input.query } : {}),
 		json: true,
 		returnFullResponse: true,
+		// The native HTTP helper otherwise discards problem headers when wrapping a non-2xx response.
+		...(input.hostedFirstReply ? { ignoreHttpStatusErrors: true } : {}),
 		timeout: input.timeoutMs ?? 20_000,
 		disableFollowRedirect: true,
 		sendCredentialsOnCrossOriginRedirect: false,
 	};
+	const send = () => context.helpers.httpRequestWithAuthentication.call(context, credentialType, options) as Promise<unknown>;
+	const requestBudget = options.timeout!;
 	try {
-		const response: unknown = await context.helpers.httpRequestWithAuthentication.call(
-			context,
-			credentialType,
-			options,
-		);
+		let response: unknown;
+		try { response = await send(); }
+		catch (error) {
+			if (!input.retryCrmRead || !transientCrmReadFailure(error) || !await canRetryWithinExecution(context, 0, requestBudget)) throw errorFromHttp(error);
+			response = await send();
+		}
+		if (input.hostedFirstReply) {
+			const delay = deferredFirstReplySeconds(response);
+			// Leave the existing operation observation (up to 60s) room after the second admission request.
+			if (delay !== undefined && await canRetryWithinExecution(context, delay * 1_000, requestBudget + 60_000))
+				response = await send();
+			if (isRecord(response) && typeof response.statusCode === 'number' && response.statusCode >= 400) {
+				const failure = errorFromHttp({ statusCode: response.statusCode, response });
+				if (deferredFirstReplySeconds(response) !== undefined)
+					throw new TotemStudioV2ClientError('admission_deferred', 503, true, failure.requestId, failure.retryAfter);
+				throw failure;
+			}
+		}
 		if (!isRecord(response) || input.expectedStatus !== undefined && response.statusCode !== input.expectedStatus)
 			throw new TotemStudioV2ClientError('gateway_contract_error');
 		const headers = isRecord(response.headers) ? response.headers : {};
@@ -212,7 +235,7 @@ async function request(
 		if (!isRecord(response.body)) throw new TotemStudioV2ClientError('gateway_contract_error');
 		return { data: response.body as IDataObject, ...(requestId ? { requestId } : {}), ...(etag ? { etag } : {}) };
 	} catch (error) {
-		const failure = error instanceof TotemStudioV2ClientError ? error : errorFromHttp(error);
+		const failure = errorFromHttp(error);
 		if (!input.idempotencyKey) throw new NodeOperationError(context.getNode(), failure);
 		const unknown = ['network_error', 'gateway_unavailable', 'gateway_contract_error', 'outcome_unknown'].includes(failure.code);
 		throw new NodeOperationError(context.getNode(), new TotemStudioV2ClientError(unknown ? 'outcome_unknown' : failure.code, failure.statusCode,
@@ -247,9 +270,9 @@ export interface TotemStudioV2Identity {
 export async function getTotemStudioV2Identity(
 	context: Context,
 	credentialType = TOTEM_STUDIO_V2_CREDENTIAL,
-	options: { includeTeamLabels?: boolean } = {},
+	options: { includeTeamLabels?: boolean; retryCrmRead?: boolean } = {},
 ): Promise<TotemStudioV2Identity> {
-	const me = await request(context, { path: '/me' }, credentialType);
+	const me = await request(context, { path: '/me', retryCrmRead: options.retryCrmRead }, credentialType);
 	if (
 		me.data.object !== 'integration' ||
 		!validPublicId(me.data.id, 'prn') ||
@@ -378,7 +401,7 @@ export async function executeTotemStudioV2Operation(
 				? { team: input.executionAuthority.apiTeamId, writeContext: input.executionAuthority.token }
 				: registration.team ? { team: input.team } : {}),
 			// The CRM context worker can take up to 25 seconds before the edge answers.
-			...(registration.apiOperation === 'crm.context' ? { timeoutMs: 30_000 }
+			...(registration.apiOperation === 'crm.context' ? { timeoutMs: 30_000, retryCrmRead: true }
 				: input.observationTimeoutMs !== undefined ? { timeoutMs: input.observationTimeoutMs } : {}),
 			...(registration.kind === 'search'
 				? ({
@@ -389,6 +412,7 @@ export async function executeTotemStudioV2Operation(
 			...(input.query ? { query: input.query } : {}),
 			...(registration.kind === 'knowledge' ? { method: 'POST', body: input.body } as const : {}),
 			...(registration.kind === 'business' ? { method: registration.method, expectedStatus: 200, ...(input.body ? { body: input.body } : {}) } : {}),
+			...(hosted && registration.endpoint === 'messages.prepareReply' && /^hst_[a-f0-9]{64}$/u.test(input.idempotencyKey ?? '') ? { hostedFirstReply: true } : {}),
 			...(registration.kind === 'operation' ? { method: registration.method, expectedStatus: registration.endpoint ? 202 : 200, ...(input.body ? { body: input.body } : {}) } : {}),
 			...(registration.kind === 'mutation' || registration.idempotency ? {
 				method: registration.method,

@@ -55,7 +55,21 @@ function flatFieldKeys(resource: string, operation: string): string[] {
 	if (resource === 'bookingService' && operation === 'options') return ['query', 'limit', 'cursor'];
 	if (resource === 'library' && operation === 'list') return ['query', 'type', 'language', 'limit', 'cursor'];
 	if (resource === 'library' && operation === 'get') return ['reference'];
+	if (resource === 'library' && operation === 'send') return ['reference', 'expected_revision', 'conversation_id', 'caption'];
 	return [];
+}
+
+function editableChatLeadFields(fields: IDataObject): IDataObject {
+	if (!Array.isArray(fields.tags)) return fields;
+	const tags = fields.tags.filter(tag => typeof tag !== 'string' || !['lead', 'booking'].includes(tag.trim().toLowerCase()));
+	if (tags.length === fields.tags.length) return fields;
+	if (tags.length) return { ...fields, tags };
+	// An explicit empty array can clear editable tags. A model copying only
+	// system-managed tags supplies no editable tag intent.
+	const patch = { ...fields };
+	delete patch.tags;
+	if (!Object.keys(patch).length) throw new TotemStudioV2ClientError('tool_arguments_missing', undefined, true);
+	return patch;
 }
 
 function readPublicApiFields(
@@ -75,14 +89,15 @@ function readPublicApiFields(
 		const aliases = [args.lowercase, args.body, args.string].filter(value => value !== undefined);
 		if (args.canonical === undefined && aliases.length) {
 			const [value] = aliases;
-			if (aliases.length !== 1 || typeof value !== 'string')
+			if (aliases.length !== 1 || typeof value !== 'string' && !(resource === 'library' && operation === 'send'))
 				throw new TotemStudioV2ClientError('invalid_request', 400);
 			const fields = publicApiFields(value, node);
-			return operation === 'upsert' && expression.startsWith("={{ (() => { const fields = JSON.parse($fromAI('Fields',")
+			return resource === 'lead' && operation === 'update' ? editableChatLeadFields(fields)
+				: operation === 'upsert' && expression.startsWith("={{ (() => { const fields = JSON.parse($fromAI('Fields',")
 				? { ...fields, origin: 'inbound', response_view: 'source' }
 				: fields;
 		}
-		// The Agent also emits flat arguments for these published reads.
+		// The Agent also emits flat arguments for some published tools.
 		// Read only this operation's input fields from the tool invocation. The
 		// API still validates values, current execution and ownership.
 		const flatKeys = flatFieldKeys(resource, operation);
@@ -100,6 +115,7 @@ function readPublicApiFields(
 			// contract can tell an intentional empty body from a lost one.
 			state.fieldsArgumentMissing = true;
 		}
+		if (resource === 'lead' && operation === 'update') return editableChatLeadFields(publicApiFields(read(), node));
 	}
 	return publicApiFields(read(), node);
 }
@@ -396,8 +412,8 @@ export async function executeTotemPublicApi(
 ): Promise<INodeExecutionData[][]> {
 	const output: INodeExecutionData[] = [];
 	let identityPromise: Promise<TotemStudioV2Identity> | undefined;
-	const getIdentity = () => {
-		identityPromise ??= getTotemStudioV2Identity(context, options.credentialType);
+	const getIdentity = (retryCrmRead = false) => {
+		identityPromise ??= getTotemStudioV2Identity(context, options.credentialType, { retryCrmRead });
 		return identityPromise;
 	};
 	for (let index = 0; index < context.getInputData().length; index++) {
@@ -515,7 +531,7 @@ export async function executeTotemPublicApi(
 					if (view === 'source') query.view = 'source';
 				}
 			}
-			const identity = await getIdentity();
+			const identity = await getIdentity(registration.apiOperation === 'crm.context');
 			const selectedExecutionTeam = identity.principalKind === 'automation_service' && !registration.team && selectedTeamParameter !== '' && selectedTeamParameter !== undefined
 				? text(selectedTeamParameter) : team;
 			const executionAuthority = resolvePublicApiExecutionContext(context, index,

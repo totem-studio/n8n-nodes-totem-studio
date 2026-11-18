@@ -44,8 +44,8 @@
     {
       "source": "nodes/TotemStudio/publicApiNode.ts",
       "path": "nodes/TotemStudio/publicApiNode.ts",
-      "sourceSha256": "4573ac4898af01a817596c73710dbcf548f38328a19a48811b88bb2af24cd73c",
-      "exportedSha256": "4573ac4898af01a817596c73710dbcf548f38328a19a48811b88bb2af24cd73c",
+      "sourceSha256": "a75cfc9b02f86254831064054c555f57ed7d10e95c34ced511adb0237f0cecaa",
+      "exportedSha256": "a75cfc9b02f86254831064054c555f57ed7d10e95c34ced511adb0237f0cecaa",
       "importPathsRelocated": false
     },
     {
@@ -53,6 +53,13 @@
       "path": "nodes/TotemStudio/publicApiOperationWait.ts",
       "sourceSha256": "535aea41823c352a424b5e6070219674016f668a3d09aab9c8cbef34c8179296",
       "exportedSha256": "535aea41823c352a424b5e6070219674016f668a3d09aab9c8cbef34c8179296",
+      "importPathsRelocated": false
+    },
+    {
+      "source": "nodes/TotemStudio/publicApiRequestRecovery.ts",
+      "path": "nodes/TotemStudio/publicApiRequestRecovery.ts",
+      "sourceSha256": "61aa6872ffe4039ca2a4f2c72b6caf1268c17ac8b2101e0b01ad8484e359fc0f",
+      "exportedSha256": "61aa6872ffe4039ca2a4f2c72b6caf1268c17ac8b2101e0b01ad8484e359fc0f",
       "importPathsRelocated": false
     },
     {
@@ -86,8 +93,8 @@
     {
       "source": "nodes/TotemStudio/totemStudioV2Client.ts",
       "path": "nodes/TotemStudio/totemStudioV2Client.ts",
-      "sourceSha256": "76cdaffa25538834c9464ca917d2a4b81dc49994f04a5fd3e416e4f17cd0d9b6",
-      "exportedSha256": "76cdaffa25538834c9464ca917d2a4b81dc49994f04a5fd3e416e4f17cd0d9b6",
+      "sourceSha256": "47556f2db7b944ab9e646a337e40d1e439047d0314ca4c94756648b34dfad113",
+      "exportedSha256": "47556f2db7b944ab9e646a337e40d1e439047d0314ca4c94756648b34dfad113",
       "importPathsRelocated": false
     },
     {
@@ -235,11 +242,15 @@
     },
     {
       "path": "nodes/TotemStudio/publicApiNode.ts",
-      "sha256": "4573ac4898af01a817596c73710dbcf548f38328a19a48811b88bb2af24cd73c"
+      "sha256": "a75cfc9b02f86254831064054c555f57ed7d10e95c34ced511adb0237f0cecaa"
     },
     {
       "path": "nodes/TotemStudio/publicApiOperationWait.ts",
       "sha256": "535aea41823c352a424b5e6070219674016f668a3d09aab9c8cbef34c8179296"
+    },
+    {
+      "path": "nodes/TotemStudio/publicApiRequestRecovery.ts",
+      "sha256": "61aa6872ffe4039ca2a4f2c72b6caf1268c17ac8b2101e0b01ad8484e359fc0f"
     },
     {
       "path": "nodes/TotemStudio/publicApiUtils.ts",
@@ -267,7 +278,7 @@
     },
     {
       "path": "nodes/TotemStudio/totemStudioV2Client.ts",
-      "sha256": "76cdaffa25538834c9464ca917d2a4b81dc49994f04a5fd3e416e4f17cd0d9b6"
+      "sha256": "47556f2db7b944ab9e646a337e40d1e439047d0314ca4c94756648b34dfad113"
     },
     {
       "path": "nodes/TotemStudio/totemStudioV2Operations.ts",
