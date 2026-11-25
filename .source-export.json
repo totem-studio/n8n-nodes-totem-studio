@@ -294,7 +294,7 @@
     },
     {
       "path": "package.json",
-      "sha256": "2cfa8f8069d94769482f4f7da4aade066c3d3e78b9f7a78aee42e9d05f13373f"
+      "sha256": "6b3e842a207e354ece6fa6fdb08969590a3ff1ca012659229ba61ddef9bf5e10"
     },
     {
       "path": "public/qa-host-package-lock.json",

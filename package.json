@@ -52,7 +52,8 @@
     "test": "node scripts/public-package-qa.mjs verify",
     "lint": "node scripts/public-package-qa.mjs lint",
     "qa:prepare": "node scripts/public-package-qa.mjs prepare",
-    "pack:public": "node scripts/pack-public-package.mjs"
+    "pack:public": "node scripts/pack-public-package.mjs",
+    "deploy:all": "cd ../totem-studio-n8n-nodes && exec bash scripts/deploy-all.sh"
   },
   "devDependencies": {
     "@types/node": "18.19.130",
