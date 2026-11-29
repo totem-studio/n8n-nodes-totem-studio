@@ -18,11 +18,11 @@ export interface TotemStudioV2OperationRegistration {
 	idempotency?: boolean;
 	body?: 'fields' | 'empty';
 	/** Business operation accepted asynchronously; absent on status/cancel routes. */
-	endpoint?: 'tasks.create' | 'tasks.complete' | 'notifications.create' | 'bookings.create' | 'bookings.cancel' | 'bookings.reschedule'
+	endpoint?: 'tasks.create' | 'tasks.complete' | 'notifications.create' | 'decision_requests.create' | 'decision_requests.cancel' | 'bookings.create' | 'bookings.cancel' | 'bookings.reschedule'
 		| 'assistants.run' | 'quotes.recordOutcome' | 'calls.start' | 'bookingPayments.sendLink' | 'messages.send' | 'messages.prepareReply' | 'messages.requestInfo' | 'library.send' | 'catalog.send';
 	/** Fixed read contract; never an arbitrary route or operation supplied by a model. */
 	apiOperation?: 'call.analysis.update' | 'meeting.analysis.update' | 'booking_services.options' | 'assistants.options' | 'leads.scheduleContact' | 'leads.handoff' | 'referrals.create' | 'calls.options' | 'calls.transcript' | 'calls.recording' | 'crm.context' | 'messages.channels' | 'conversations.messages' | 'bookings.availability' | 'bookings.inspect' | 'bookings.forLead'
-		| 'bookingPayments.get' | 'library.list' | 'library.get' | 'library.prepared' | 'attachments.resolve' | 'catalog.search';
+		| 'bookingPayments.get' | 'library.list' | 'library.get' | 'library.prepared' | 'attachments.resolve' | 'catalog.search' | 'decision_requests.get';
 	/** Management actions require bka_ rather than a versioned inventory ETag. */
 	bookingAction?: boolean;
 	/** General invocation/discovery belongs to recipient tenant integrations, never a hosted assistant's source. */
@@ -184,6 +184,20 @@ export const TOTEM_STUDIO_V2_OPERATIONS: readonly TotemStudioV2OperationRegistra
 		resource: 'task', operation: 'complete', name: 'Complete', path: '/tasks/{id}/complete',
 		scope: 'tasks:write', kind: 'operation', method: 'POST', team: true, idPrefix: 'task', idempotency: true, body: 'empty',
 		endpoint: 'tasks.complete',
+	},
+	{
+		resource: 'decisionRequest', operation: 'create', name: 'Create', path: '/decision-requests',
+		scope: 'decisions:write', kind: 'operation', method: 'POST', team: true, idempotency: true, body: 'fields',
+		endpoint: 'decision_requests.create',
+	},
+	{
+		resource: 'decisionRequest', operation: 'get', name: 'Get', path: '/decision-requests/{id}',
+		scope: 'decisions:read', kind: 'business', team: true, idPrefix: 'drq', apiOperation: 'decision_requests.get',
+	},
+	{
+		resource: 'decisionRequest', operation: 'cancel', name: 'Cancel', path: '/decision-requests/{id}/cancel',
+		scope: 'decisions:write', kind: 'operation', method: 'POST', team: true, idPrefix: 'drq', idempotency: true, body: 'empty',
+		endpoint: 'decision_requests.cancel',
 	},
 	{
 		resource: 'operation', operation: 'get', name: 'Get', path: '/operations/{id}',

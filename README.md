@@ -55,6 +55,7 @@ parameters or example files. Revoke the integration in Totem to disable it.
 | Referral | Create |
 | Knowledge | Search |
 | Notification | Create, Get, Get Many |
+| Decision Request | Create, Get, Cancel |
 | Task | Create, Complete |
 | Operation | Get, Cancel |
 | Sync | Get Changes |
@@ -110,6 +111,21 @@ without polling. Use **Operation → Get** to observe its status; **Cancel** can
 only stop work before its effect starts. Keep the same idempotency key to
 reconcile an unknown outcome. Successful cancellation of already completed work
 does not undo it, and accepting a notification does not promise delivery.
+
+**Decision Request** asks named people on the team for an approval or to take a
+job, with a deadline. **Create** requires `decisions:write`; **Get** requires
+`decisions:read`; both come only with new `operations` integrations. In
+**Fields (JSON)** give a `title` and either a `type_id` configured in Totem or a
+`preset` (`approval` or `assignment`), plus optional `fields`, `message`,
+`responders`, `routing`, `expires_hours`, `effects` and up to 20 `metadata`
+strings. **Attachments From Binary** names input binary properties (PDF, PNG,
+JPEG, WEBP, text or CSV, up to five) sent inline; the whole request is limited to
+128 KiB, so about 90 KB of files in practice. Create and Cancel return durable
+operations whose receipt carries the `drq_` id. When the request ends, the
+**Events** trigger emits `decision_request.resolved` with that id as
+`resource_id` and the resolution as `status`; follow it with **Decision Request →
+Get** to read who decided, the final values and your metadata. Only the
+integration that created a request can read or cancel it.
 
 Use **Fields (JSON)** for the documented operation fields. For example, **Create
 or Resolve** with an authorized workspace can import a contact without starting

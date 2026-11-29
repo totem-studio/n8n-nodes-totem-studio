@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Adds the **Decision Request** API resource: Create and Cancel as durable
+  operations with stable idempotency keys, and Get for a request this
+  integration created. Create validates the same closed body as the API before
+  any request and can attach input binary files inline.
+- The Events trigger accepts `decision_request.resolved`, whose `resource_id`
+  is the `drq_` request id and whose `status` is the resolution.
+- Requires `decisions:write` / `decisions:read`; existing keys keep their
+  permissions. Saved node and credential identities retain version 1.
+
 ## 1.0.0 — API v1
 
 - The API action and Events polling trigger share one reusable API-key credential

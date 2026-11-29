@@ -5,8 +5,12 @@ import { NodeOperationError } from 'n8n-workflow';
 import { buildTotemStudioV2ErrorResult, getTotemStudioV2Identity, readTotemStudioV2Events, TotemStudioV2ClientError, validPublicId } from './totemStudioV2Client';
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 const token = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 512 && Array.from(value).every(char => char.charCodeAt(0) > 32 && char.charCodeAt(0) < 127);
-const names = ['operation.completed', 'call.completed', 'call.analysis_completed', 'booking.created', 'booking.rescheduled', 'booking.cancelled', 'assistant_run.completed'];
-const statuses = ['succeeded', 'failed', 'cancelled', 'outcome_unknown', 'completed', 'ready', 'unavailable', 'created', 'rescheduled'];
+const names = ['operation.completed', 'call.completed', 'call.analysis_completed', 'booking.created', 'booking.rescheduled', 'booking.cancelled', 'assistant_run.completed',
+	'decision_request.resolved'];
+const statuses = ['succeeded', 'failed', 'cancelled', 'outcome_unknown', 'completed', 'ready', 'unavailable', 'created', 'rescheduled',
+	'approved', 'rejected', 'accepted', 'unanswered', 'expired'];
+/** Each resource kind and the opaque id prefix its event carries. */
+const resources: Record<string, string> = { operation: 'op', call: 'call', booking: 'bkg', decision_request: 'drq' };
 interface EventPage { data: IDataObject[]; hasMore: boolean; cursor: string }
 function page(value: IDataObject): EventPage {
 	if (value.object !== 'event_list' || !Array.isArray(value.data) || value.data.length > 100 || typeof value.has_more !== 'boolean' || !token(value.next_cursor))
@@ -14,8 +18,10 @@ function page(value: IDataObject): EventPage {
 	const data = value.data.map(row => {
 		if (!record(row) || row.object !== 'event' || typeof row.id !== 'string' || !/^evt_(?:[a-f0-9]{48}|[a-f0-9]{64})$/u.test(row.id)
 			|| !names.includes(String(row.name)) || !statuses.includes(String(row.status))
-			|| !['operation', 'call', 'booking'].includes(String(row.resource_type))
-			|| !validPublicId(row.resource_id, row.resource_type === 'operation' ? 'op' : row.resource_type === 'call' ? 'call' : 'bkg', 256)
+			|| !Object.prototype.hasOwnProperty.call(resources, String(row.resource_type))
+			|| !validPublicId(row.resource_id, resources[String(row.resource_type)]!, 256)
+			|| (row.name === 'decision_request.resolved') !== (row.resource_type === 'decision_request')
+			|| row.name === 'decision_request.resolved' && (!['approved', 'rejected', 'accepted', 'unanswered', 'expired', 'cancelled'].includes(String(row.status)))
 			|| typeof row.occurred_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u.test(row.occurred_at) || !Number.isFinite(Date.parse(row.occurred_at)))
 			throw new TotemStudioV2ClientError('gateway_contract_error');
 		return { object: 'event', id: row.id, name: row.name, resource_type: row.resource_type, resource_id: row.resource_id, status: row.status, occurred_at: row.occurred_at } as IDataObject;

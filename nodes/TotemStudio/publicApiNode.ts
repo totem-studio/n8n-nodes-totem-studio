@@ -27,7 +27,7 @@ import { preparePublicApiWrite, preflightPublicApiWrite, publicApiFields } from 
 import { INHERIT_TOTEM_EXECUTION_CONTEXT } from './runtimeExecutionContext';
 import { resolvePublicApiExecutionContext } from './publicApiExecutionContext';
 import { waitForPublicApiOperation, type PublicApiOperationObservation } from './publicApiOperationWait';
-import { validBookingActionEtag, validBusinessRequest, validSourceEtag } from './publicApiBusiness';
+import { DECISION_REQUEST_ATTACHMENT_TYPES, validBookingActionEtag, validBusinessRequest, validSourceEtag } from './publicApiBusiness';
 import { resolvePreparedVisitorResponse, formatPreparedVisitorResponse, PreparedVisitorResponseError, type PublicVisitorResponse } from './publicPreparedResponse';
 
 type Show = Record<string, Array<string | number | boolean>>;
@@ -41,16 +41,37 @@ interface PublicApiNodeOptions {
 /** Agent placeholder texts of published canonical Chat graphs: Chat55+ (required string) and Chat53/54 (spread 'json'). */
 const STRING_FIELDS_PLACEHOLDER = "$fromAI('Fields', \"Required: a string containing exactly one JSON object matching this public request schema.";
 const HISTORICAL_FIELDS_PLACEHOLDER = "...$fromAI('Fields', \"One JSON object matching this actual public request schema.";
+const CHAT_LEAD_REGISTRATION_FIELDS = { origin: 'inbound', response_view: 'source' };
+const CHAT_LEAD_FLAT_KEYS = [
+	'name', 'surname', 'phone', 'email', 'company', 'website', 'board', 'stage', 'tags', 'priority',
+	'estimated_value', 'assignees', 'external_id', 'validate_only', 'consent',
+];
+const HUMAN_CALLBACK_GUIDANCE =
+	' For a human callback, use Notify Team if available. Report the handoff from its own receipt and confirm a booking only with a booking receipt.';
+
+interface PublicApiFieldsState {
+	fieldsArgumentMissing?: boolean;
+	canonicalChatLeadRegistration?: boolean;
+}
+
+function isCanonicalChatLeadRegistration(expression: string, resource: string, operation: string): boolean {
+	if (resource !== 'lead' || operation !== 'upsert') return false;
+	const fixed = JSON.stringify(CHAT_LEAD_REGISTRATION_FIELDS);
+	return (expression.startsWith(`={{ JSON.stringify(({ ${HISTORICAL_FIELDS_PLACEHOLDER}`)
+		&& expression.endsWith(`...${fixed} })) }}`))
+		|| (expression.startsWith(`={{ (() => { const fields = JSON.parse(${STRING_FIELDS_PLACEHOLDER}`)
+			&& expression.endsWith(`...${fixed} }); })() }}`));
+}
 
 /** Input fields the Agent may emit flat instead of inside Fields, per published operation. */
 function flatFieldKeys(resource: string, operation: string): string[] {
 	if (resource === 'booking' && operation === 'forLead') return ['lead_id', 'from_at', 'to_at'];
 	if (resource === 'booking' && operation === 'availability')
-		return ['lead_id', 'service_id', 'option', 'from_at', 'to_at', 'additional_services', 'party_size', 'resource_units', 'booking_page'];
+		return ['service_slug', 'option_label', 'lead_id', 'service_id', 'option', 'from_at', 'to_at', 'additional_services', 'party_size', 'resource_units', 'booking_page'];
 	// The booking writes that follow availability in the same turn. The Agent
 	// that flattened availability flattens these too; the API still validates
 	// the offer, ownership and current execution, and idempotency still applies.
-	if (resource === 'booking' && operation === 'create') return ['lead_id', 'offer', 'customer_name', 'notes', 'payment_reference'];
+	if (resource === 'booking' && operation === 'create') return ['service_slug', 'starts_at_business', 'option_label', 'additional_services', 'party_size', 'resource_units', 'booking_page', 'lead_id', 'offer', 'customer_name', 'notes', 'payment_reference'];
 	if (resource === 'booking' && operation === 'reschedule') return ['starts_at'];
 	if (resource === 'bookingService' && operation === 'options') return ['query', 'limit', 'cursor'];
 	if (resource === 'library' && operation === 'list') return ['query', 'type', 'language', 'limit', 'cursor'];
@@ -74,7 +95,7 @@ function editableChatLeadFields(fields: IDataObject): IDataObject {
 
 function readPublicApiFields(
 	context: IExecuteFunctions, index: number, name: string, resource: string, operation: string, read: () => unknown,
-	state: { fieldsArgumentMissing?: boolean } = {},
+	state: PublicApiFieldsState,
 ): IDataObject {
 	const node = context.getNode();
 	const expression = node.parameters?.[name];
@@ -83,6 +104,7 @@ function readPublicApiFields(
 	// Published Chat graphs declare Fields. Read only actual Agent placeholders,
 	// never merged workflow input.
 	if (isAgentToolExecution(context) && (stringFields || historicalFields)) {
+		state.canonicalChatLeadRegistration = isCanonicalChatLeadRegistration(expression, resource, operation);
 		const args = context.evaluateExpression(
 			"{{ ({ canonical: $fromAI('Fields'), lowercase: $fromAI('fields'), body: $fromAI('body'), string: $fromAI('string') }) }}", index,
 		) as { canonical?: unknown; lowercase?: unknown; body?: unknown; string?: unknown };
@@ -100,12 +122,19 @@ function readPublicApiFields(
 		// The Agent also emits flat arguments for some published tools.
 		// Read only this operation's input fields from the tool invocation. The
 		// API still validates values, current execution and ownership.
-		const flatKeys = flatFieldKeys(resource, operation);
+		const flatKeys = state.canonicalChatLeadRegistration ? CHAT_LEAD_FLAT_KEYS : flatFieldKeys(resource, operation);
 		if (args.canonical === undefined && flatKeys.length) {
 			const flat = context.evaluateExpression(
 				`{{ ({ ${flatKeys.map(key => `${key}: $fromAI('${key}')`).join(', ')} }) }}`, index,
 			) as IDataObject;
 			const fields = Object.fromEntries(Object.entries(flat).filter(([, value]) => value !== undefined));
+			if (state.canonicalChatLeadRegistration) {
+				// Historical spreads silently sent only inbound/source when the Agent flattened Fields.
+				const hasContact = [fields.name, fields.phone, fields.email, fields.external_id]
+					.some(value => typeof value === 'string' && value.trim().length > 0);
+				if (!hasContact) throw new TotemStudioV2ClientError('tool_arguments_missing', undefined, true);
+				return { ...fields, ...CHAT_LEAD_REGISTRATION_FIELDS };
+			}
 			if (Object.keys(fields).length) return fields;
 		}
 		if (args.canonical === undefined) {
@@ -132,6 +161,7 @@ const RESOURCES = [
 	{ name: 'Connection', value: 'connection' },
 	{ name: 'Conversation', value: 'conversation' },
 	{ name: 'CRM', value: 'crm' },
+	{ name: 'Decision Request', value: 'decisionRequest' },
 	{ name: 'Knowledge', value: 'knowledge' },
 	{ name: 'Lead', value: 'lead' },
 	{ name: 'Library', value: 'library' },
@@ -145,6 +175,36 @@ const RESOURCES = [
 	{ name: 'Task', value: 'task' },
 	{ name: 'Team', value: 'team' },
 ];
+
+/** At most this many files may come from binary properties, as the API accepts in total. */
+const DECISION_ATTACHMENT_LIMIT = 5;
+
+/**
+ * Input binary properties become inline `attachments`: the file's own name and
+ * MIME type, base64-encoded. Refused before any request when a property is
+ * missing, its type is not one the API accepts, or the files would exceed the
+ * limit; the API's 128 KiB body limit is checked with the rest of the body.
+ */
+async function decisionAttachmentsFromBinary(context: IExecuteFunctions, index: number, value: unknown, body: IDataObject): Promise<IDataObject> {
+	if (value === undefined || value === '') return body;
+	if (typeof value !== 'string') throw new TotemStudioV2ClientError('invalid_request', 400);
+	const names = value.split(',').map(name => name.trim()).filter(Boolean);
+	const existing = Array.isArray(body.attachments) ? body.attachments : body.attachments === undefined ? [] : undefined;
+	if (!existing || new Set(names).size !== names.length || existing.length + names.length > DECISION_ATTACHMENT_LIMIT
+		|| names.some(name => !/^[A-Za-z0-9_.-]{1,64}$/u.test(name))) throw new TotemStudioV2ClientError('invalid_request', 400);
+	const files: IDataObject[] = [];
+	for (const name of names) {
+		let binary: { mimeType?: string; fileName?: string } | undefined;
+		try { binary = context.helpers.assertBinaryData(index, name); } catch { binary = undefined; }
+		if (!binary) throw new TotemStudioV2ClientError('invalid_request', 400);
+		const mimeType = String(binary.mimeType ?? '').split(';')[0]!.trim().toLowerCase();
+		if (!(DECISION_REQUEST_ATTACHMENT_TYPES as readonly string[]).includes(mimeType)) throw new TotemStudioV2ClientError('invalid_request', 400);
+		const content = await context.helpers.getBinaryDataBuffer(index, name);
+		if (!content.length) throw new TotemStudioV2ClientError('invalid_request', 400);
+		files.push({ name: cleanString(binary.fileName ?? '').slice(0, 120) || name, content_type: mimeType, content_base64: content.toString('base64') });
+	}
+	return { ...body, attachments: [...existing as IDataObject[], ...files] };
+}
 
 function parameterName(name: string, prefix = ''): string {
 	return prefix ? prefix + name.charAt(0).toUpperCase() + name.slice(1) : name;
@@ -171,7 +231,7 @@ export function createTotemPublicApiProperties(
 		{ displayName: 'Automation Write Context', name: name('automationWriteContext'), type: 'hidden', default: INHERIT_TOTEM_EXECUTION_CONTEXT },
 		{
 			displayName:
-				'Uses a key from Settings → Developers. CRM writes require crm:write; notes and custom values require their separate explicit content grants. Custom values have independent read/write scopes and ETags. Task and notification actions require tasks:write and notifications:write respectively, and return an operation whose status can be read separately. Reads return one API page.',
+				'Uses a key from Settings → Developers. CRM writes require crm:write; notes and custom values require their separate explicit content grants. Custom values have independent read/write scopes and ETags. Task, notification and decision request actions require tasks:write, notifications:write and decisions:write respectively, and return an operation whose status can be read separately. Reads return one API page.',
 			name: name('publicApiNotice'),
 			type: 'notice',
 			default: '',
@@ -211,7 +271,7 @@ export function createTotemPublicApiProperties(
 						? 'changes'
 						: resource.value === 'lead'
 							? 'findByPhone'
-							: ({ assistant: 'options', quote: 'recordOutcome', knowledge: 'search', task: 'create', operation: 'get', attachment: 'resolve', bookingPayment: 'get', catalog: 'search', crm: 'context', referral: 'create', message: 'send' } as Record<string, string>)[resource.value] ?? 'list';
+							: ({ assistant: 'options', quote: 'recordOutcome', knowledge: 'search', task: 'create', decisionRequest: 'create', operation: 'get', attachment: 'resolve', bookingPayment: 'get', catalog: 'search', crm: 'context', referral: 'create', message: 'send' } as Record<string, string>)[resource.value] ?? 'list';
 			return field;
 		}),
 		...RESOURCES.flatMap(resource => {
@@ -270,6 +330,18 @@ export function createTotemPublicApiProperties(
 			displayOptions: visible({ resource: ['notification'], operation: ['create'] }),
 		},
 		{
+			displayName: 'Fields (JSON)', name: name('fields'), type: 'json', required: true,
+			default: '{"preset":"approval","type_name":"Quote","title":"Approve the quote","fields":[{"key":"total","label":"Total (EUR)","value":"0","kind":"money","editable":true}]}',
+			description: 'Decision request fields from the API reference. A title is required. Use type_id for a type configured in Totem, or preset (approval or assignment) without one. Values in fields, message and metadata accept expressions; member and lead references use public API IDs.',
+			displayOptions: visible({ resource: ['decisionRequest'], operation: ['create'] }),
+		},
+		{
+			displayName: 'Attachments From Binary', name: name('attachmentBinaryProperties'), type: 'string', default: '',
+			placeholder: 'data',
+			description: 'Comma-separated input binary properties to attach as files: PDF, PNG, JPEG, WEBP, text or CSV, up to five together with any attachments in Fields. The whole request is limited to 128 KiB, so about 90 KB of files in practice.',
+			displayOptions: visible({ resource: ['decisionRequest'], operation: ['create'] }),
+		},
+		{
 			displayName: 'If-Match', name: name('ifMatch'), type: 'string', required: true, default: '',
 			description: 'Current strong ETag including quotes. Source lead/note reads use lrs1_/lns1_; inventory reads use their record version. Custom values require lcv_. Read and review before making a new attempt after a conflict.',
 			displayOptions: visible({ resource: ['lead'], operation: ['update', 'archive', 'updateNote', 'deleteNote', 'updateCustomValues'] }),
@@ -293,7 +365,7 @@ export function createTotemPublicApiProperties(
 		{ displayName: 'Contact Timezone', name: name('contactTimezone'), type: 'string', default: 'Europe/Madrid', required: true,
 			description: 'IANA timezone for the promised local date, such as Europe/Madrid or Atlantic/Canary. Never an offset or a guessed UTC conversion.',
 			displayOptions: visible({ resource: ['crm'], operation: ['scheduleContact'], scheduleTimeMode: ['local'] }) },
-		...RESOURCES.filter(resource => !['lead', 'task', 'notification'].includes(resource.value)).flatMap(resource => {
+		...RESOURCES.filter(resource => !['lead', 'task', 'notification', 'decisionRequest'].includes(resource.value)).flatMap(resource => {
 			const operations = TOTEM_STUDIO_V2_OPERATIONS.filter(item => item.resource === resource.value && item.body === 'fields').map(item => item.operation);
 			return operations.length ? [{ displayName: 'Fields (JSON)', name: name('fields'), type: 'json', required: true, default: '{}',
 				description: 'Fields of this fixed public API operation. Use current opaque IDs/references; credentials, routing, recipients and actor authority cannot be overridden here.',
@@ -419,6 +491,7 @@ export async function executeTotemPublicApi(
 	for (let index = 0; index < context.getInputData().length; index++) {
 		let write: ReturnType<typeof preparePublicApiWrite> | undefined;
 		let acceptedOperationId: string | undefined;
+		const fieldsState: PublicApiFieldsState = {};
 		try {
 			const get = (name: string, fallback?: string | number | boolean) =>
 				context.getNodeParameter(parameterName(name, options.prefix), index, fallback);
@@ -457,10 +530,11 @@ export async function executeTotemPublicApi(
 			if (registration.conditional && !(registration.bookingAction ? validBookingActionEtag(ifMatch)
 				: registration.customValues ? validCustomValuesEtag(ifMatch) : validResourceEtag(ifMatch, note ?? id)))
 				throw new TotemStudioV2ClientError('invalid_request', 400);
-			const fieldsState: { fieldsArgumentMissing?: boolean } = {};
 			let body = registration.body === 'empty' ? {}
 				: registration.body === 'fields' || registration.kind === 'mutation' && registration.method !== 'DELETE'
 					? readPublicApiFields(context, index, parameterName('fields', options.prefix), resource, operation, () => get('fields', '{}'), fieldsState) : undefined;
+			if (resource === 'decisionRequest' && operation === 'create' && body)
+				body = await decisionAttachmentsFromBinary(context, index, get('attachmentBinaryProperties', ''), body);
 			if (resource === 'crm' && operation === 'scheduleContact') {
 				const mode = get('scheduleTimeMode', 'iso');
 				if (mode !== 'iso' && mode !== 'local') throw new TotemStudioV2ClientError('invalid_request', 400);
@@ -575,10 +649,26 @@ export async function executeTotemPublicApi(
 				? await formatPreparedVisitorResponse(response.data, reference => read('attachment', 'resolve', reference))
 				: await resolvePreparedVisitorResponse(response.data.object === 'operation' ? response.data.result : undefined,
 					{ prepared: reference => read('library', 'prepared', reference), attachment: reference => read('attachment', 'resolve', reference) });
+			let registrationMessage: string | undefined;
+			if (fieldsState.canonicalChatLeadRegistration && response.data.object === 'lead_source_mutation') {
+				const summary = response.data.lead === null ? 'CRM registration completed without a linked lead.'
+					: response.data.changed ? 'CRM lead saved.' : 'CRM lead already exists.';
+				registrationMessage = summary + HUMAN_CALLBACK_GUIDANCE;
+			}
+			let resultData = response.data;
+			if (body?.service_slug && response.data.object === 'booking_availability') {
+				const result = response.data;
+				const slots = result.slots as IDataObject[], options = result.options as IDataObject[];
+				resultData = { object: result.object, service_slug: body.service_slug, timezone: result.timezone, expires_at: result.expires_at,
+					options: options.map(({ label, duration_minutes }) => ({ label, duration_minutes })),
+					slots: slots.map(({ starts_at_business, ends_at_business, remaining_seats, remaining_units }) =>
+						({ starts_at_business, ends_at_business, remaining_seats, remaining_units })) };
+			}
 			output.push({
 				json: {
-					...response.data,
+					...resultData,
 					ok: true,
+					...(registrationMessage ? { message: registrationMessage } : {}),
 					...(response.requestId ? { requestId: response.requestId } : {}),
 					...(response.etag ? { etag: response.etag } : {}),
 					...(write ? { idempotencyKey: write.key } : {}),
@@ -592,6 +682,7 @@ export async function executeTotemPublicApi(
 				: totemStudioV2ErrorCause(error) ?? new TotemStudioV2ClientError('gateway_unavailable', undefined, true);
 			if (write && safeError.code === 'outcome_unknown') write.unknown = true;
 			const result = buildTotemStudioV2ErrorResult(safeError);
+			if (fieldsState.canonicalChatLeadRegistration) result.message = String(result.message) + HUMAN_CALLBACK_GUIDANCE;
 			if (write) result.idempotencyKey = write.key;
 			if (acceptedOperationId) result.operationId = acceptedOperationId;
 			if (shouldContinueOnError(context)) {

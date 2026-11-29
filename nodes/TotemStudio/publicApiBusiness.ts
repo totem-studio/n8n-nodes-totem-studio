@@ -61,9 +61,44 @@ function messageBody(value: unknown, hosted: boolean): boolean {
 		url_button_values: names(key => /^[0-9]$/u.test(key), string(2_000, 1)), consent_confirmed: literal(true) }, ['kind', 'template_name', 'language', 'consent_confirmed']);
 }
 
+const serviceSlug = (value: unknown) => string(64, 1)(value) && /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(value);
+const businessInstant = (value: unknown) => string(40, 20)(value)
+	&& /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u.test(value) && Number.isFinite(Date.parse(value));
+const chatService = { service_slug: serviceSlug, option_label: string(300, 1) };
+const chatVisit = { ...chatService, additional_services: array(row => shape(row, chatService, ['service_slug']), 4, 1),
+	party_size: integer(1, 10_000), resource_units: integer(1, 10_000), booking_page: string(160, 1) };
+
+/** Decision requests: the same closed body the API validates, refused here before any request. */
+export const DECISION_REQUEST_ATTACHMENT_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'text/plain', 'text/csv'] as const;
+export const DECISION_REQUEST_BODY_MAX_BYTES = 131_072;
+const DECISION_RESOLUTIONS = ['approved', 'rejected', 'accepted', 'unanswered', 'expired', 'cancelled'];
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u;
+const nonBlank = (max: number) => (value: unknown) => string(max, 1)(value) && value.trim().length > 0;
+const trimmedKey = (max: number) => (value: unknown): value is string => string(max, 1)(value) && value.trim() === value;
+const decisionField = (value: unknown) => shape(value, { key: trimmedKey(64), label: nonBlank(80), value: string(2_000),
+	kind: one('text', 'longtext', 'number', 'money'), editable: boolean, required: boolean }, ['key', 'label', 'value']);
+const decisionMetadata = (value: unknown) => record(value) && Object.keys(value).length <= 20
+	&& Object.entries(value).every(([key, item]) => /^[A-Za-z0-9_.-]{1,64}$/u.test(key) && string(500)(item));
+function decisionRequestBody(value: unknown): boolean {
+	return shape(value, {
+		type_id: field => string(48, 1)(field) && /^[a-z0-9][a-z0-9_-]{0,47}$/u.test(field), preset: one('approval', 'assignment'), type_name: nonBlank(60),
+		title: nonBlank(200), summary: string(4_000), reference: string(80), lead_id: lead,
+		fields: field => array(decisionField, 24)(field) && new Set((field as Array<{ key: string }>).map(row => row.key)).size === (field as unknown[]).length,
+		message: field => shape(field, { subject: nonBlank(300), body: nonBlank(20_000), editable: boolean, attach_files: boolean }, ['subject', 'body']),
+		attachments: array(file => shape(file, { name: nonBlank(120), content_type: one(...DECISION_REQUEST_ATTACHMENT_TYPES),
+			content_base64: field => string(DECISION_REQUEST_BODY_MAX_BYTES, 4)(field) && BASE64.test(field) }, ['name', 'content_type', 'content_base64']), 5),
+		responders: field => shape(field, { department_id: id => trimmedKey(128)(id) && !id.includes('/'), member_ids: array(opaque('mem'), 30, 1) }),
+		routing: field => shape(field, { mode: one('one_by_one', 'everyone'), step_minutes: integer(1, 10_080), escalate_to_admins: boolean, rotate: boolean }),
+		expires_hours: integer(1, 720), alert_plan_id: field => string(64, 1)(field) && /^[A-Za-z0-9_-]{1,64}$/u.test(field),
+		effects: field => shape(field, { note_on_lead: boolean, email_on_approval: boolean, alert_when_unanswered: boolean }),
+		metadata: decisionMetadata,
+	}, ['title']) && !(value.type_id !== undefined && (value.preset !== undefined || value.type_name !== undefined))
+		&& Buffer.byteLength(JSON.stringify(value), 'utf8') <= DECISION_REQUEST_BODY_MAX_BYTES;
+}
+
 export function validBusinessRequest(operation: string, value: unknown, hosted: boolean): boolean {
 	switch (operation) {
-		case 'booking_services.options': return shape(value, { query: string(200), limit: integer(1, 50), cursor: content });
+		case 'booking_services.options': return shape(value, { include_service_slug: literal(true), query: string(200), limit: integer(1, 50), cursor: content });
 		case 'call.analysis.update': return shape(value, { summary: string(5_000),
 			custom_values: field => names(key => string(100, 1)(key), item => item === null || string(2_000)(item) || boolean(item) || typeof item === 'number' && Number.isFinite(item))(field) && record(field) && Object.keys(field).length <= 50,
 			finite_fields: field => array(one('user_sentiment', 'call_successful', 'in_voicemail'), 3, 1)(field) && new Set(field as unknown[]).size === (field as unknown[]).length })
@@ -92,7 +127,9 @@ export function validBusinessRequest(operation: string, value: unknown, hosted: 
 			}, ['holded_records']);
 			return shape(value, { lead_id: lead, conversation_id: conversation, include_notes: boolean, include_custom_values: boolean,
 			include_messages: boolean, include_calls: boolean, include_payments: boolean, include_recordings: boolean, include_attachments: boolean, representation: literal('model') });
-		case 'messages.channels': case 'bookings.cancel': return shape(value, {});
+		case 'messages.channels': case 'bookings.cancel': case 'decision_requests.cancel': return shape(value, {});
+		case 'decision_requests.create': return decisionRequestBody(value);
+		case 'decision_requests.get': return value === undefined;
 		case 'messages.send': return messageBody(value, hosted);
 		case 'messages.prepareReply': return shape(value, { conversation_id: conversation }, hosted ? [] : ['conversation_id']);
 		case 'notifications.create': return shape(value, { note: text => string(5_000, 1)(text) && text.trim().length > 0,
@@ -102,11 +139,13 @@ export function validBusinessRequest(operation: string, value: unknown, hosted: 
 			&& (hosted || value.handoff_reason === undefined || lead(value.lead_id));
 		case 'messages.requestInfo': return shape(value, { lead_id: lead, info: string(500, 1) }, hosted ? ['info'] : ['lead_id', 'info']);
 		case 'conversations.messages': return shape(value, { conversation_id: conversation, limit: integer(1, 50) }, hosted ? [] : ['conversation_id']);
-		case 'bookings.availability': return shape(value, { lead_id: lead, service_id: opaque('svc'), option: calendar, from_at: instant, to_at: instant,
+		case 'bookings.availability': return hosted && shape(value, { ...chatVisit, from_at: businessInstant, to_at: businessInstant }, ['service_slug'])
+			|| shape(value, { lead_id: lead, service_id: opaque('svc'), option: calendar, from_at: instant, to_at: instant,
 			additional_services: array(row => shape(row, { service_id: opaque('svc'), option: calendar }, ['service_id']), 4, 1),
 			party_size: integer(1, 10_000), resource_units: integer(1, 10_000), booking_page: string(160, 1) }, ['lead_id', 'service_id']);
 		case 'bookings.forLead': return shape(value, { lead_id: lead, from_at: instant, to_at: instant }, ['lead_id']);
-		case 'bookings.create': return shape(value, { lead_id: lead, offer: calendar, customer_name: string(300, 1), notes: string(10_000), payment_reference: calendar }, ['lead_id', 'offer', 'customer_name']);
+		case 'bookings.create': return hosted && shape(value, { ...chatVisit, starts_at_business: businessInstant, customer_name: string(300, 1), notes: string(10_000) }, ['service_slug', 'starts_at_business'])
+			|| shape(value, { lead_id: lead, offer: calendar, customer_name: string(300, 1), notes: string(10_000), payment_reference: calendar }, ['lead_id', 'offer', 'customer_name']);
 		case 'bookings.reschedule': return shape(value, { starts_at: instant }, ['starts_at']);
 		case 'bookingPayments.get': return shape(value, { lead_id: lead, reference: calendar }, ['lead_id']);
 		case 'bookingPayments.sendLink': return shape(value, { lead_id: lead, reference: calendar, consent_confirmed: literal(true) }, ['lead_id', 'reference', 'consent_confirmed']);
@@ -146,7 +185,7 @@ export function projectSourceMutation(data: IDataObject, id?: string, noteId?: s
 }
 
 function calendarServiceOption(value: unknown): boolean {
-	return shape(value, { service_id: opaque('svc'), name: string(500), when_to_use: string(8_000), meeting_type: one('online', 'in_person', 'phone'),
+	return shape(value, { service_slug: serviceSlug, service_id: opaque('svc'), name: string(500), when_to_use: string(8_000), meeting_type: one('online', 'in_person', 'phone'),
 		duration_minutes: integer(1), min_notice_minutes: integer(0), horizon_days: integer(1),
 		options: array(option => shape(option, { label: string(500), duration_minutes: integer(1), when_to_use: string(8_000),
 			payment: payment => shape(payment, { mode: one('none', 'link', 'required', 'unavailable'), amount_minor: nullable(integer(1)), currency: nullable(string(3)),
@@ -172,7 +211,7 @@ export function projectBusinessResponse(operation: string, value: IDataObject, s
 			if (data.object !== 'booking_service_options' || !string(128, 1)(data.timezone) || !boolean(data.complete)
 				|| !nullable(content)(data.next_cursor) || !list('data', 50, calendarServiceOption)) return undefined;
 			return { ...copy(data, ['object', 'timezone', 'complete', 'next_cursor']),
-				data: (data.data as Record<string, unknown>[]).map(service => ({ ...copy(service, ['service_id', 'name', 'when_to_use', 'meeting_type', 'duration_minutes', 'min_notice_minutes', 'horizon_days']),
+				data: (data.data as Record<string, unknown>[]).map(service => ({ ...copy(service, ['service_id', 'service_slug', 'name', 'when_to_use', 'meeting_type', 'duration_minutes', 'min_notice_minutes', 'horizon_days']),
 					options: (service.options as Record<string, unknown>[]).map(option => ({ ...copy(option, ['label', 'duration_minutes', 'when_to_use']), payment: copy(option.payment as Record<string, unknown>, ['mode', 'amount_minor', 'currency', 'basis']) })),
 					booking_pages: (service.booking_pages as Record<string, unknown>[]).map(page => copy(page, ['title', 'url'])),
 				})) };
@@ -231,6 +270,23 @@ export function projectBusinessResponse(operation: string, value: IDataObject, s
 		}
 		case 'attachments.resolve': return data.object === 'attachment' && validPreparedAttachmentUrl(data.url) && string(200, 1)(data.mime_type)
 			&& nullable(string(2_000))(data.file_name) && nullable(integer(0))(data.file_size) ? copy(data, ['object', 'url', 'mime_type', 'file_name', 'file_size']) : undefined;
+		case 'decision_requests.get': {
+			const strings = (maximum: number, values: number) => (field: unknown) => record(field) && Object.keys(field).length <= values
+				&& Object.values(field).every(string(maximum));
+			if (data.object !== 'decision_request' || !opaque('drq')(data.id) || data.id !== selectedId || !nullable(string(48, 1))(data.type_id)
+				|| !string(60)(data.type_name) || !one('approval', 'assignment')(data.preset) || !string(200)(data.title) || !nullable(string(80))(data.reference)
+				|| !one('open', 'resolved')(data.state) || !nullable(one(...DECISION_RESOLUTIONS))(data.resolution) || (data.state === 'open') !== (data.resolution === null)
+				|| !instant(data.created_at) || !instant(data.expires_at) || !nullable(instant)(data.resolved_at) || !nullable(opaque('mem'))(data.assignee)
+				|| !nullable(field => opaque('mem')(field) || one('policy', 'system', 'integration')(field))(data.decided_by)
+				|| !nullable(string(2_000))(data.comment) || !nullable(one('app', 'link', 'admin', 'call'))(data.via)
+				|| !nullable(strings(2_000, 24))(data.final_fields)
+				|| !nullable(field => shape(field, { subject: string(300), body: string(20_000) }, ['subject', 'body']))(data.final_message)
+				|| !shape(data.effects, { lead_note: one('pending', 'done', 'skipped', 'needs_review'), email: one('pending', 'done', 'skipped', 'needs_review'),
+					email_review_reason: nullable(field => string(64, 1)(field) && /^[a-z0-9_]+$/u.test(field)) }, ['lead_note', 'email', 'email_review_reason'])
+				|| !strings(500, 20)(data.metadata)) return undefined;
+			return copy(data, ['object', 'id', 'type_id', 'type_name', 'preset', 'title', 'reference', 'state', 'resolution', 'created_at', 'expires_at', 'resolved_at',
+				'assignee', 'decided_by', 'comment', 'via', 'final_fields', 'final_message', 'effects', 'metadata']);
+		}
 		case 'catalog.search': return data.object === 'catalog_result_list' && boolean(data.complete) && list('data', 100, row => record(row)
 			&& content(row.catalog) && content(row.variant) && content(row.product) && integer(0)(row.revision) && string(2_000)(row.title)
 			&& record(row.price) && record(row.booking)) ? copy(data, ['object', 'data', 'complete']) : undefined;
@@ -253,7 +309,7 @@ function validEntry(value: unknown): boolean {
 		&& nullable(string(100))(value.language) && (value.parts === undefined || array(record, 25)(value.parts));
 }
 
-const CLOSED_ENDPOINTS = ['tasks.create', 'tasks.complete', 'notifications.create', 'bookings.create', 'bookings.cancel', 'bookings.reschedule',
+const CLOSED_ENDPOINTS = ['tasks.create', 'tasks.complete', 'notifications.create', 'decision_requests.create', 'decision_requests.cancel', 'bookings.create', 'bookings.cancel', 'bookings.reschedule',
 	'assistants.run', 'quotes.recordOutcome', 'calls.start', 'bookingPayments.sendLink', 'messages.send', 'messages.prepareReply', 'messages.requestInfo', 'library.send', 'catalog.send'];
 export function projectOperationResponse(value: IDataObject): IDataObject | undefined {
 	const fields = ['object', 'id', 'status', 'endpoint', 'created_at', 'updated_at', 'result', 'error'];
@@ -271,6 +327,10 @@ export function projectOperationResponse(value: IDataObject): IDataObject | unde
 				...(notification ? { handoff: (field: unknown) => shape(field, { reason: literal('missed_team_appointment'), incident: one('pending_human', 'resolved', 'lead_missing') }, ['reason', 'incident']) } : {}) }, ['object', 'id', 'status'])) return undefined;
 			result = copy(row, ['object', 'id', 'status']);
 			if (notification && record(row.handoff)) result.handoff = copy(row.handoff, ['reason', 'incident']);
+		} else if (value.endpoint === 'decision_requests.create' || value.endpoint === 'decision_requests.cancel') {
+			if (!shape(row, { object: literal('decision_request_receipt'), id: opaque('drq'), state: one('open', 'resolved'), resolution: nullable(one(...DECISION_RESOLUTIONS)) },
+				['object', 'id', 'state', 'resolution']) || (row.state === 'open') !== (row.resolution === null)) return undefined;
+			result = copy(row, ['object', 'id', 'state', 'resolution']);
 		} else if (['bookings.create', 'bookings.cancel', 'bookings.reschedule', 'bookingPayments.sendLink'].includes(String(value.endpoint))) {
 			if (row.object === 'booking_payment_receipt') {
 				if (!['bookings.create', 'bookingPayments.sendLink'].includes(String(value.endpoint)) || !shape(row, { object: literal('booking_payment_receipt'), reference: calendar,

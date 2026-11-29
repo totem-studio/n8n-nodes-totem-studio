@@ -23,15 +23,15 @@
     {
       "source": "nodes/TotemStudio/publicApiBusiness.ts",
       "path": "nodes/TotemStudio/publicApiBusiness.ts",
-      "sourceSha256": "dd2d43b4c5d075ce1f859f58e1cfad3fb3578003187daa53940d65d5e72e5398",
-      "exportedSha256": "dd2d43b4c5d075ce1f859f58e1cfad3fb3578003187daa53940d65d5e72e5398",
+      "sourceSha256": "f24c10eedc381942e32a3861109d46b3aecc050de15b502e5ffe4e7b251736b5",
+      "exportedSha256": "f24c10eedc381942e32a3861109d46b3aecc050de15b502e5ffe4e7b251736b5",
       "importPathsRelocated": false
     },
     {
       "source": "nodes/TotemStudio/publicApiEvents.ts",
       "path": "nodes/TotemStudio/publicApiEvents.ts",
-      "sourceSha256": "de902576035a5fa22fd317d521a90b608d6821e72152a047175fe9756149d8f0",
-      "exportedSha256": "de902576035a5fa22fd317d521a90b608d6821e72152a047175fe9756149d8f0",
+      "sourceSha256": "48643d6ff31e72d1806071c66cc3d42a07d305e1e9b2debbe6442230d827338c",
+      "exportedSha256": "48643d6ff31e72d1806071c66cc3d42a07d305e1e9b2debbe6442230d827338c",
       "importPathsRelocated": false
     },
     {
@@ -44,8 +44,8 @@
     {
       "source": "nodes/TotemStudio/publicApiNode.ts",
       "path": "nodes/TotemStudio/publicApiNode.ts",
-      "sourceSha256": "a75cfc9b02f86254831064054c555f57ed7d10e95c34ced511adb0237f0cecaa",
-      "exportedSha256": "a75cfc9b02f86254831064054c555f57ed7d10e95c34ced511adb0237f0cecaa",
+      "sourceSha256": "0031543410d686c94c156b847284df21049c15f7aeb5d8477a3a731294c9c9df",
+      "exportedSha256": "0031543410d686c94c156b847284df21049c15f7aeb5d8477a3a731294c9c9df",
       "importPathsRelocated": false
     },
     {
@@ -93,15 +93,15 @@
     {
       "source": "nodes/TotemStudio/totemStudioV2Client.ts",
       "path": "nodes/TotemStudio/totemStudioV2Client.ts",
-      "sourceSha256": "47556f2db7b944ab9e646a337e40d1e439047d0314ca4c94756648b34dfad113",
-      "exportedSha256": "47556f2db7b944ab9e646a337e40d1e439047d0314ca4c94756648b34dfad113",
+      "sourceSha256": "42dbda05937d9ff5b3d7c7fe5dd4d64c0c07f7dae9b85524094806401b5f1409",
+      "exportedSha256": "42dbda05937d9ff5b3d7c7fe5dd4d64c0c07f7dae9b85524094806401b5f1409",
       "importPathsRelocated": false
     },
     {
       "source": "nodes/TotemStudio/totemStudioV2Operations.ts",
       "path": "nodes/TotemStudio/totemStudioV2Operations.ts",
-      "sourceSha256": "24b4ed135b754c98adab9fb532c0da3f3599280513f989e821b9f35eec4ad7bc",
-      "exportedSha256": "24b4ed135b754c98adab9fb532c0da3f3599280513f989e821b9f35eec4ad7bc",
+      "sourceSha256": "07c1c1615ae75e0b3ff508720f07184897036814088a7454a0e991d4a6c73a97",
+      "exportedSha256": "07c1c1615ae75e0b3ff508720f07184897036814088a7454a0e991d4a6c73a97",
       "importPathsRelocated": false
     },
     {
@@ -162,7 +162,7 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "3d09b234d7c10dc9c1079666ba1f89063839c9089fcb82c971f438a66fa05cb6"
+      "sha256": "4d467dd5efeb604887a8308f4f334aa357c4fec8b3267e24a8bc2882c10168c0"
     },
     {
       "path": "LICENSE",
@@ -170,7 +170,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "4dbeecec0a5bce330f461e048195c852a39adca7dee69734f2692f5883982e33"
+      "sha256": "acdc2ec69cf9a8ff9298ca050ab7e93528716c21ff27a4aaf23e66fdfe5c543c"
     },
     {
       "path": "credentials/TotemStudioLeadIntakeWebhookApi.credentials.ts",
@@ -230,11 +230,11 @@
     },
     {
       "path": "nodes/TotemStudio/publicApiBusiness.ts",
-      "sha256": "dd2d43b4c5d075ce1f859f58e1cfad3fb3578003187daa53940d65d5e72e5398"
+      "sha256": "f24c10eedc381942e32a3861109d46b3aecc050de15b502e5ffe4e7b251736b5"
     },
     {
       "path": "nodes/TotemStudio/publicApiEvents.ts",
-      "sha256": "de902576035a5fa22fd317d521a90b608d6821e72152a047175fe9756149d8f0"
+      "sha256": "48643d6ff31e72d1806071c66cc3d42a07d305e1e9b2debbe6442230d827338c"
     },
     {
       "path": "nodes/TotemStudio/publicApiExecutionContext.ts",
@@ -242,7 +242,7 @@
     },
     {
       "path": "nodes/TotemStudio/publicApiNode.ts",
-      "sha256": "a75cfc9b02f86254831064054c555f57ed7d10e95c34ced511adb0237f0cecaa"
+      "sha256": "0031543410d686c94c156b847284df21049c15f7aeb5d8477a3a731294c9c9df"
     },
     {
       "path": "nodes/TotemStudio/publicApiOperationWait.ts",
@@ -278,11 +278,11 @@
     },
     {
       "path": "nodes/TotemStudio/totemStudioV2Client.ts",
-      "sha256": "47556f2db7b944ab9e646a337e40d1e439047d0314ca4c94756648b34dfad113"
+      "sha256": "42dbda05937d9ff5b3d7c7fe5dd4d64c0c07f7dae9b85524094806401b5f1409"
     },
     {
       "path": "nodes/TotemStudio/totemStudioV2Operations.ts",
-      "sha256": "24b4ed135b754c98adab9fb532c0da3f3599280513f989e821b9f35eec4ad7bc"
+      "sha256": "07c1c1615ae75e0b3ff508720f07184897036814088a7454a0e991d4a6c73a97"
     },
     {
       "path": "nodes/TotemStudio/websiteFormTrigger.ts",

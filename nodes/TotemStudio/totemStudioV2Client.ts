@@ -429,7 +429,8 @@ export async function executeTotemStudioV2Operation(
 		if (!projected
 			|| registration.resource === 'operation' && response.data.id !== input.id
 			|| registration.endpoint && response.data.endpoint !== registration.endpoint
-			|| registration.resource === 'task' && input.operation === 'complete' && isRecord(response.data.result) && response.data.result.id !== input.id) {
+			|| registration.resource === 'task' && input.operation === 'complete' && isRecord(response.data.result) && response.data.result.id !== input.id
+			|| registration.resource === 'decisionRequest' && input.operation === 'cancel' && isRecord(response.data.result) && response.data.result.id !== input.id) {
 			throw new TotemStudioV2ClientError(registration.idempotency ? 'outcome_unknown' : 'gateway_contract_error',
 				undefined, false, response.requestId, undefined, input.idempotencyKey);
 		}
