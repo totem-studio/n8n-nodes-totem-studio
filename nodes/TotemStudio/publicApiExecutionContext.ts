@@ -83,7 +83,7 @@ export function inheritedNativeAuxiliaryContext(context: IExecuteFunctions, item
 			|| !validPublicId(evidence.apiTeamId, 'team')) return null;
 		const claims = readPublicApiExecutionClaims(evidence.token), configured = candidate.parameters?.teamId;
 		if (!evidence.token.startsWith('taw2.') || !claims || claims.version !== 2 || claims.kind !== 'assistant' || claims.executionPath !== 'public'
-			|| !record(claims.executionRef) || !['browser_voice', 'native_phone', 'retell_call'].includes(String(claims.executionRef.kind))
+			|| !record(claims.executionRef) || !['browser_voice', 'native_phone'].includes(String(claims.executionRef.kind))
 			|| claims.auxiliaryExecutionRef !== undefined || claims.teamId !== evidence.teamId || !cleanId(claims.executionId)
 			|| typeof configured === 'string' && !configured.startsWith('=') && configured.trim() && configured.trim() !== evidence.teamId) return null;
 		values.push({ token: evidence.token, teamId: evidence.teamId, apiTeamId: evidence.apiTeamId });
