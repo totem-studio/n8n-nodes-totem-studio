@@ -17,8 +17,8 @@ const sameFields = (a, b) => JSON.stringify(Object.entries(a ?? {}).sort()) === 
 // snapshot. These inspected tools retain the canonical host's security patches.
 export const PUBLIC_QA_HOST_MANIFEST = {
 	name: 'totem-public-package-qa-host', version: '1.0.0', private: true,
-	devDependencies: { '@n8n/node-cli': '0.58.9', eslint: '9.29.0', 'n8n-core': '2.43.3', 'n8n-workflow': '2.43.3' },
-	overrides: { 'axios@1.18.0': '1.20.0', 'fast-xml-parser@4.4.1': '4.5.7', 'qs@6.15.2': '6.16.1', 'qs@6.16.0': '6.16.1' },
+	devDependencies: { '@n8n/node-cli': '0.58.9', eslint: '9.29.0', 'n8n-core': '2.49.9', 'n8n-workflow': '2.49.7' },
+	overrides: { 'fast-xml-parser@4.4.1': '4.5.7', 'qs@6.16.0': '6.16.1' },
 };
 
 /** Write only a new, caller-selected external host. Installing its lock is an explicit separate step. */

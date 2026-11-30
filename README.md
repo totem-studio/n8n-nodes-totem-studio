@@ -293,7 +293,7 @@ npm test -- .release/n8n-nodes-totem-studio-1.0.0.tgz "$qa_host"
 ```
 
 The public build has four exact development dependencies, including the real
-`n8n-workflow` 2.43.5 types, and no overrides. The separate, explicitly declared
+`n8n-workflow` 2.49.7 types (the engine n8n 2.49.9 bundles), and no overrides. The separate, explicitly declared
 QA host retains its loader/CLI security patches and its own lock; choose an empty
 directory outside the source checkout. Tests install the exact tarball in that
 real host, check its shared peer identity and execute two loopback HTTP requests.
