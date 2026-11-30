@@ -10,6 +10,11 @@
   is the `drq_` request id and whose `status` is the resolution.
 - Requires `decisions:write` / `decisions:read`; existing keys keep their
   permissions. Saved node and credential identities retain version 1.
+- On n8n engines with durable poll cursors that let a poll declare itself
+  bounded (n8n 3.x), the Events trigger does so, so a batch whose run the
+  engine refuses is fetched and emitted again on the next poll instead of being
+  skipped. Engines without that call, including n8n 2.43 and 2.49, behave as
+  before.
 
 ## 1.0.0 — API v1
 
