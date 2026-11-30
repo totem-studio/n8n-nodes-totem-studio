@@ -56,9 +56,9 @@
     "deploy:all": "cd ../totem-studio-n8n-nodes && exec bash scripts/deploy-all.sh"
   },
   "devDependencies": {
-    "@types/node": "18.19.130",
+    "@types/node": "24.19.4",
     "esbuild": "0.28.2",
-    "typescript": "6.0.3",
-    "n8n-workflow": "2.45.4"
+    "typescript": "7.0.2",
+    "n8n-workflow": "2.43.5"
   }
 }

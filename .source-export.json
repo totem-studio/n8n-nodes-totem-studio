@@ -170,7 +170,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "acdc2ec69cf9a8ff9298ca050ab7e93528716c21ff27a4aaf23e66fdfe5c543c"
+      "sha256": "cea2aef29c2a0721f07f93314b51f26aa27f73f84f20ec8ebef453080d017181"
     },
     {
       "path": "credentials/TotemStudioLeadIntakeWebhookApi.credentials.ts",
@@ -290,15 +290,15 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "9bb77a2d5515fdfa0c3e2ba9b8d089d9939eac8bc411862334827442e7a8f053"
+      "sha256": "b3ee522d32bae4b93297462c0030001d6e4e8f11b541083c81b743905c877b97"
     },
     {
       "path": "package.json",
-      "sha256": "6b3e842a207e354ece6fa6fdb08969590a3ff1ca012659229ba61ddef9bf5e10"
+      "sha256": "0b6e334f2132331eda5e05698b1347d1bb1b72f50466e71cb3c4ca1b6e3b196b"
     },
     {
       "path": "public/qa-host-package-lock.json",
-      "sha256": "be9258cbd73fb8a9cf64828d0a47046cee9c98f851d82bb12f32ffded5ab7612"
+      "sha256": "dc5991a46ef7cf4a5f01ca31d99bf16e72933266ea20d48237da7db11dcace4c"
     },
     {
       "path": "scripts/build-public-package.mjs",
@@ -318,7 +318,7 @@
     },
     {
       "path": "scripts/public-package-qa.mjs",
-      "sha256": "75c7294baaa58a4341eae603a8b0271167ca85f8941123efd0d97e1f364f08d8"
+      "sha256": "2080e642193b140d6884c9356a3cde203205c821651355bdf6052988a9ccf57a"
     },
     {
       "path": "scripts/smoke-public-package.mjs",

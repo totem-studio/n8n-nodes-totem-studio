@@ -17,8 +17,8 @@ const sameFields = (a, b) => JSON.stringify(Object.entries(a ?? {}).sort()) === 
 // snapshot. These inspected tools retain the canonical host's security patches.
 export const PUBLIC_QA_HOST_MANIFEST = {
 	name: 'totem-public-package-qa-host', version: '1.0.0', private: true,
-	devDependencies: { '@n8n/node-cli': '0.54.5', eslint: '9.29.0', 'n8n-core': '2.43.3', 'n8n-workflow': '2.43.3' },
-	overrides: { 'axios@1.18.0': '1.20.0', 'fast-xml-parser@4.4.1': '4.5.7', 'qs@6.15.2': '6.16.1' },
+	devDependencies: { '@n8n/node-cli': '0.58.9', eslint: '9.29.0', 'n8n-core': '2.43.3', 'n8n-workflow': '2.43.3' },
+	overrides: { 'axios@1.18.0': '1.20.0', 'fast-xml-parser@4.4.1': '4.5.7', 'qs@6.15.2': '6.16.1', 'qs@6.16.0': '6.16.1' },
 };
 
 /** Write only a new, caller-selected external host. Installing its lock is an explicit separate step. */
@@ -34,6 +34,10 @@ export async function preparePublicQaHost(directory, options = {}) {
 		lock.name = PUBLIC_QA_HOST_MANIFEST.name;
 		lock.version = PUBLIC_QA_HOST_MANIFEST.version;
 		lock.packages[''] = { name: lock.name, version: lock.version, devDependencies: PUBLIC_QA_HOST_MANIFEST.devDependencies };
+		// The canonical root aliases `typescript` to the TypeScript 6 API wrapper beside
+		// the native compiler. Like an ordinary CLI install, the host resolves the CLI's
+		// own typescript peer instead of inheriting those root-only aliases.
+		for (const path of ['node_modules/typescript', 'node_modules/@typescript/native', 'node_modules/@typescript/old']) delete lock.packages[path];
 	} else if (lock.name !== PUBLIC_QA_HOST_MANIFEST.name || lock.version !== PUBLIC_QA_HOST_MANIFEST.version
 		|| !sameFields(lock.packages?.['']?.devDependencies, PUBLIC_QA_HOST_MANIFEST.devDependencies)) {
 		throw new Error('QA tooling lock must match the declared exact test host');
