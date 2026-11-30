@@ -37,6 +37,10 @@ function readState(value: unknown): EventState | undefined {
 	return value as unknown as EventState;
 }
 export async function pollTotemStudioEvents(context: IPollFunctions): Promise<INodeExecutionData[][] | null> {
+	// Each tick fetches a bounded batch (at most three pages, within the poll budget). n8n 2.50+/v3 durable
+	// cursors otherwise advance past a batch whose run was refused; declaring the poll bounded keeps the
+	// cursor, so that batch is replayed. Older engines (2.43, 2.49) lack the optional call: a no-op there.
+	(context as IPollFunctions & { declareBoundedPoll?: () => void }).declareBoundedPoll?.();
 	try {
 		const began = Date.now();
 		const identity = await getTotemStudioV2Identity(context, 'totemStudioPublicApi', { includeTeamLabels: false });

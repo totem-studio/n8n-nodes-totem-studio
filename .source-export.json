@@ -30,8 +30,8 @@
     {
       "source": "nodes/TotemStudio/publicApiEvents.ts",
       "path": "nodes/TotemStudio/publicApiEvents.ts",
-      "sourceSha256": "48643d6ff31e72d1806071c66cc3d42a07d305e1e9b2debbe6442230d827338c",
-      "exportedSha256": "48643d6ff31e72d1806071c66cc3d42a07d305e1e9b2debbe6442230d827338c",
+      "sourceSha256": "dee4263a2db83229ef2a587abb0aa6bbb3704d7776e7e6342b9476e223e5c680",
+      "exportedSha256": "dee4263a2db83229ef2a587abb0aa6bbb3704d7776e7e6342b9476e223e5c680",
       "importPathsRelocated": false
     },
     {
@@ -234,7 +234,7 @@
     },
     {
       "path": "nodes/TotemStudio/publicApiEvents.ts",
-      "sha256": "48643d6ff31e72d1806071c66cc3d42a07d305e1e9b2debbe6442230d827338c"
+      "sha256": "dee4263a2db83229ef2a587abb0aa6bbb3704d7776e7e6342b9476e223e5c680"
     },
     {
       "path": "nodes/TotemStudio/publicApiExecutionContext.ts",
