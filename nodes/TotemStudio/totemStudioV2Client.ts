@@ -58,7 +58,9 @@ export type TotemStudioV2ErrorCode =
 	| 'precondition_failed'
 	| 'rate_limited'
 	| 'resync_required'
-	| 'tool_arguments_missing';
+	| 'tool_arguments_missing'
+	| 'lead_not_registered'
+	| 'stage_not_found';
 const ERROR_MESSAGES: Record<TotemStudioV2ErrorCode, string> = {
 	admission_deferred: 'Totem Studio temporarily declined this first reply before accepting the operation. Retry the same request with its original idempotency key.',
 	capability_denied: 'This Totem Studio connection does not allow that operation.',
@@ -81,8 +83,17 @@ const ERROR_MESSAGES: Record<TotemStudioV2ErrorCode, string> = {
 	// Local to the AI-agent tool path: nothing was sent to Totem Studio, so this
 	// must never read as a server rejection, and the agent can correct the call.
 	tool_arguments_missing:
-		'This tool call did not include its Fields argument, so nothing was sent to Totem Studio. Call the tool again with every field inside one Fields JSON object.',
+		'This tool call did not include the fields to send as one JSON object in its Fields argument, so nothing was sent to Totem Studio. Call the tool again with every field inside one Fields JSON object.',
+	// Local to a hosted Agent's lead action: the conversation has no lead yet.
+	lead_not_registered:
+		'This conversation has no linked lead yet, so nothing was sent to Totem Studio. Register this person with New Lead first; later lead actions in the same turn then use that lead.',
+	// Local to a hosted lead update that named its destination stage.
+	stage_not_found:
+		'No current destination stage of this lead has exactly that name, so nothing was changed. Use the exact name of one destination stage shown in this lead’s CRM context.',
 };
+
+/** The API's own problem `param`: a parameter name (`body`, `body.reason`, `If-Match`), never a value. */
+const PROBLEM_PARAM = /^[A-Za-z][\w.[\]-]{0,63}$/u;
 
 export class TotemStudioV2ClientError extends Error {
 	constructor(
@@ -92,8 +103,11 @@ export class TotemStudioV2ClientError extends Error {
 		public readonly requestId?: string,
 		public readonly retryAfter?: number,
 		public readonly idempotencyKey?: string,
+		public readonly param?: string,
 	) {
-		super(ERROR_MESSAGES[code]);
+		// Name what the API refused so an Agent can correct the call instead of
+		// repeating it: the same request fails the same way.
+		super(code === 'invalid_request' && param ? `${ERROR_MESSAGES[code]} Rejected: ${param}.` : ERROR_MESSAGES[code]);
 		this.name = 'TotemStudioV2ClientError';
 	}
 }
@@ -115,6 +129,7 @@ function errorFromHttp(error: unknown): TotemStudioV2ClientError {
 			? response.body
 			: {};
 	const requestId = safeString(body.request_id, 128);
+	const param = typeof body.param === 'string' && PROBLEM_PARAM.test(body.param) ? body.param : undefined;
 	const headers = isRecord(response.headers) ? response.headers : {};
 	const retryAfter = Number(headers['retry-after']);
 	const delay = Number.isFinite(retryAfter) && retryAfter >= 0 ? retryAfter : undefined;
@@ -146,6 +161,8 @@ function errorFromHttp(error: unknown): TotemStudioV2ClientError {
 		code === 'rate_limited' || code === 'gateway_unavailable' || code === 'network_error',
 		requestId,
 		delay,
+		undefined,
+		param,
 	);
 }
 
@@ -239,7 +256,7 @@ async function request(
 		if (!input.idempotencyKey) throw new NodeOperationError(context.getNode(), failure);
 		const unknown = ['network_error', 'gateway_unavailable', 'gateway_contract_error', 'outcome_unknown'].includes(failure.code);
 		throw new NodeOperationError(context.getNode(), new TotemStudioV2ClientError(unknown ? 'outcome_unknown' : failure.code, failure.statusCode,
-			unknown ? false : failure.retryable, failure.requestId, failure.retryAfter, input.idempotencyKey));
+			unknown ? false : failure.retryable, failure.requestId, failure.retryAfter, input.idempotencyKey, unknown ? undefined : failure.param));
 	}
 }
 
@@ -560,5 +577,6 @@ export function buildTotemStudioV2ErrorResult(error: unknown): IDataObject {
 		...(safeError.requestId ? { requestId: safeError.requestId } : {}),
 		...(safeError.retryAfter !== undefined ? { retryAfter: safeError.retryAfter } : {}),
 		...(safeError.idempotencyKey ? { idempotencyKey: safeError.idempotencyKey } : {}),
+		...(safeError.param ? { param: safeError.param } : {}),
 	};
 }

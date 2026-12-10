@@ -67,6 +67,8 @@ const businessInstant = (value: unknown) => string(40, 20)(value)
 const chatService = { service_slug: serviceSlug, option_label: string(300, 1) };
 const chatVisit = { ...chatService, additional_services: array(row => shape(row, chatService, ['service_slug']), 4, 1),
 	party_size: integer(1, 10_000), resource_units: integer(1, 10_000), booking_page: string(160, 1) };
+const selectedChatVisit = { ...chatVisit, starts_at_business: businessInstant };
+export const chatBookingSelectionFields = Object.keys(selectedChatVisit);
 
 /** Decision requests: the same closed body the API validates, refused here before any request. */
 export const DECISION_REQUEST_ATTACHMENT_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'text/plain', 'text/csv'] as const;
@@ -143,16 +145,18 @@ export function validBusinessRequest(operation: string, value: unknown, hosted: 
 			|| shape(value, { lead_id: lead, service_id: opaque('svc'), option: calendar, from_at: instant, to_at: instant,
 			additional_services: array(row => shape(row, { service_id: opaque('svc'), option: calendar }, ['service_id']), 4, 1),
 			party_size: integer(1, 10_000), resource_units: integer(1, 10_000), booking_page: string(160, 1) }, ['lead_id', 'service_id']);
-		case 'bookings.forLead': return shape(value, { lead_id: lead, from_at: instant, to_at: instant }, ['lead_id']);
-		case 'bookings.create': return hosted && shape(value, { ...chatVisit, starts_at_business: businessInstant, customer_name: string(300, 1), notes: string(10_000) }, ['service_slug', 'starts_at_business'])
+		case 'bookings.forLead': return hosted && shape(value, selectedChatVisit, ['service_slug', 'starts_at_business'])
+			|| shape(value, { lead_id: lead, from_at: instant, to_at: instant }, ['lead_id']);
+		case 'bookings.create': return hosted && shape(value, { ...selectedChatVisit, customer_name: string(300, 1), notes: string(10_000) }, ['service_slug', 'starts_at_business'])
 			|| shape(value, { lead_id: lead, offer: calendar, customer_name: string(300, 1), notes: string(10_000), payment_reference: calendar }, ['lead_id', 'offer', 'customer_name']);
 		case 'bookings.reschedule': return shape(value, { starts_at: instant }, ['starts_at']);
 		case 'bookingPayments.get': return shape(value, { lead_id: lead, reference: calendar }, ['lead_id']);
 		case 'bookingPayments.sendLink': return shape(value, { lead_id: lead, reference: calendar, consent_confirmed: literal(true) }, ['lead_id', 'reference', 'consent_confirmed']);
 		case 'library.list': return shape(value, { query: string(500), type: one('message', 'media', 'sequence'), language: string(35), cursor: content, limit: integer(1, 50) });
 		case 'library.get': case 'library.prepared': case 'attachments.resolve': return shape(value, { reference: content }, ['reference']);
+		// The sealed reference carries its own revision; an explicit one must still match it.
 		case 'library.send': return shape(value, { reference: content, expected_revision: integer(0), conversation_id: conversation, caption: string(4_000) },
-			hosted ? ['reference', 'expected_revision'] : ['reference', 'expected_revision', 'conversation_id']);
+			hosted ? ['reference'] : ['reference', 'conversation_id']);
 		case 'catalog.search': return shape(value, { catalog: content, query: string(500), requested_start: instant, party_size: integer(1, 10_000) });
 		case 'catalog.send': return shape(value, { catalog: content, variants: field => array(content, 30, 1)(field) && new Set(field as unknown[]).size === (field as unknown[]).length,
 			expected_revision: integer(0), conversation_id: conversation, body_text: string(1_024) }, hosted ? ['catalog', 'variants', 'expected_revision'] : ['catalog', 'variants', 'expected_revision', 'conversation_id']);

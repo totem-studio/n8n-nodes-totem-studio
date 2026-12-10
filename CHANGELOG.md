@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The hosted chat booking tool observes the accepted operation for up to 60
+  seconds, including compiled chat tools saved with the former 20-second wait.
+  When confirmation is missing, it checks the selected visit for the customer
+  linked to the conversation. A unique verified appointment is reported in
+  `bookingReconciliation` alongside the original operation outcome.
 - Adds the **Decision Request** API resource: Create and Cancel as durable
   operations with stable idempotency keys, and Get for a request this
   integration created. Create validates the same closed body as the API before
@@ -15,6 +20,15 @@
   engine refuses is fetched and emitted again on the next poll instead of being
   skipped. Engines without that call, including n8n 2.43 and 2.49, behave as
   before.
+- Hosted assistants no longer need to copy long opaque ids. A lead update,
+  archive or note that leaves its lead empty uses the lead the same execution
+  registered with Create or Resolve, and otherwise answers
+  `lead_not_registered` without a request. A lead update may name its
+  destination stage exactly (case and spacing ignored); the node resolves it
+  against the lead's current stages and routing destinations and answers
+  `stage_not_found`, without changing anything, when none or two match. A
+  Library send may omit `expected_revision`: the sealed reference keeps its own.
+  Integration-key requests are unchanged.
 
 ## 1.0.0 — API v1
 

@@ -23,8 +23,8 @@
     {
       "source": "nodes/TotemStudio/publicApiBusiness.ts",
       "path": "nodes/TotemStudio/publicApiBusiness.ts",
-      "sourceSha256": "f24c10eedc381942e32a3861109d46b3aecc050de15b502e5ffe4e7b251736b5",
-      "exportedSha256": "f24c10eedc381942e32a3861109d46b3aecc050de15b502e5ffe4e7b251736b5",
+      "sourceSha256": "560ad73e18d2d208f186c4fb6ae8c49b5b8bd1a1ca7c124aaa9db185b3554b3c",
+      "exportedSha256": "560ad73e18d2d208f186c4fb6ae8c49b5b8bd1a1ca7c124aaa9db185b3554b3c",
       "importPathsRelocated": false
     },
     {
@@ -44,8 +44,8 @@
     {
       "source": "nodes/TotemStudio/publicApiNode.ts",
       "path": "nodes/TotemStudio/publicApiNode.ts",
-      "sourceSha256": "0031543410d686c94c156b847284df21049c15f7aeb5d8477a3a731294c9c9df",
-      "exportedSha256": "0031543410d686c94c156b847284df21049c15f7aeb5d8477a3a731294c9c9df",
+      "sourceSha256": "3f5d25384cc5176b77564f25893e1eb296e10507e7ed15bbfe2ba0b8ac21e98d",
+      "exportedSha256": "3f5d25384cc5176b77564f25893e1eb296e10507e7ed15bbfe2ba0b8ac21e98d",
       "importPathsRelocated": false
     },
     {
@@ -77,6 +77,13 @@
       "importPathsRelocated": false
     },
     {
+      "source": "nodes/TotemStudio/publicChatBooking.ts",
+      "path": "nodes/TotemStudio/publicChatBooking.ts",
+      "sourceSha256": "7d83b8573c4f5e75b9cd0eaf172ae880c09d1e554563473f0d63e8dd95d564c3",
+      "exportedSha256": "7d83b8573c4f5e75b9cd0eaf172ae880c09d1e554563473f0d63e8dd95d564c3",
+      "importPathsRelocated": false
+    },
+    {
       "source": "nodes/TotemStudio/publicPreparedResponse.ts",
       "path": "nodes/TotemStudio/publicPreparedResponse.ts",
       "sourceSha256": "e1d9714149d9dac9d4cdfa2deb9bfb7d774c7c47c2ed3716a57bdffa572e5e03",
@@ -93,8 +100,8 @@
     {
       "source": "nodes/TotemStudio/totemStudioV2Client.ts",
       "path": "nodes/TotemStudio/totemStudioV2Client.ts",
-      "sourceSha256": "42dbda05937d9ff5b3d7c7fe5dd4d64c0c07f7dae9b85524094806401b5f1409",
-      "exportedSha256": "42dbda05937d9ff5b3d7c7fe5dd4d64c0c07f7dae9b85524094806401b5f1409",
+      "sourceSha256": "5685c812e815c9f06ad68ba97fd358ebbb1eccc25e6f796a4ec03f6879722791",
+      "exportedSha256": "5685c812e815c9f06ad68ba97fd358ebbb1eccc25e6f796a4ec03f6879722791",
       "importPathsRelocated": false
     },
     {
@@ -162,7 +169,7 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "9195b31518919b9386fcb206069115680bda3477259e2a955544a6ef102233ae"
+      "sha256": "98bf92ab8e3bd549b0db8db5b7808f1e75e6e7b9ed890488524dc89de01495cc"
     },
     {
       "path": "LICENSE",
@@ -230,7 +237,7 @@
     },
     {
       "path": "nodes/TotemStudio/publicApiBusiness.ts",
-      "sha256": "f24c10eedc381942e32a3861109d46b3aecc050de15b502e5ffe4e7b251736b5"
+      "sha256": "560ad73e18d2d208f186c4fb6ae8c49b5b8bd1a1ca7c124aaa9db185b3554b3c"
     },
     {
       "path": "nodes/TotemStudio/publicApiEvents.ts",
@@ -242,7 +249,7 @@
     },
     {
       "path": "nodes/TotemStudio/publicApiNode.ts",
-      "sha256": "0031543410d686c94c156b847284df21049c15f7aeb5d8477a3a731294c9c9df"
+      "sha256": "3f5d25384cc5176b77564f25893e1eb296e10507e7ed15bbfe2ba0b8ac21e98d"
     },
     {
       "path": "nodes/TotemStudio/publicApiOperationWait.ts",
@@ -259,6 +266,10 @@
     {
       "path": "nodes/TotemStudio/publicApiWriteContext.ts",
       "sha256": "4216d87054a4e644a4321c56b9d01ff31f00a7a37019f04dae94fd90c3112fc1"
+    },
+    {
+      "path": "nodes/TotemStudio/publicChatBooking.ts",
+      "sha256": "7d83b8573c4f5e75b9cd0eaf172ae880c09d1e554563473f0d63e8dd95d564c3"
     },
     {
       "path": "nodes/TotemStudio/publicPreparedResponse.ts",
@@ -278,7 +289,7 @@
     },
     {
       "path": "nodes/TotemStudio/totemStudioV2Client.ts",
-      "sha256": "42dbda05937d9ff5b3d7c7fe5dd4d64c0c07f7dae9b85524094806401b5f1409"
+      "sha256": "5685c812e815c9f06ad68ba97fd358ebbb1eccc25e6f796a4ec03f6879722791"
     },
     {
       "path": "nodes/TotemStudio/totemStudioV2Operations.ts",

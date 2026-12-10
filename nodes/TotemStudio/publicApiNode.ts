@@ -26,8 +26,9 @@ import {
 import { preparePublicApiWrite, preflightPublicApiWrite, publicApiFields } from './publicApiWriteContext';
 import { INHERIT_TOTEM_EXECUTION_CONTEXT } from './runtimeExecutionContext';
 import { resolvePublicApiExecutionContext } from './publicApiExecutionContext';
+import { bookingSelection, isHostedChatBookingTool, needsBookingReconciliation, reconcileSelectedBooking } from './publicChatBooking';
 import { waitForPublicApiOperation, type PublicApiOperationObservation } from './publicApiOperationWait';
-import { DECISION_REQUEST_ATTACHMENT_TYPES, validBookingActionEtag, validBusinessRequest, validSourceEtag } from './publicApiBusiness';
+import { chatBookingSelectionFields, DECISION_REQUEST_ATTACHMENT_TYPES, validBookingActionEtag, validBusinessRequest, validSourceEtag } from './publicApiBusiness';
 import { resolvePreparedVisitorResponse, formatPreparedVisitorResponse, PreparedVisitorResponseError, type PublicVisitorResponse } from './publicPreparedResponse';
 
 type Show = Record<string, Array<string | number | boolean>>;
@@ -49,9 +50,122 @@ const CHAT_LEAD_FLAT_KEYS = [
 const HUMAN_CALLBACK_GUIDANCE =
 	' For a human callback, use Notify Team if available. Report the handoff from its own receipt and confirm a booking only with a booking receipt.';
 
+/**
+ * Cebrià, 2026-12: a turn that began without a linked lead registered the
+ * person with New Lead and then added a note with no Lead_ID, which was refused
+ * here before any request. A hosted execution can act only on its own source
+ * lead, so the lead it registered itself is the one valid target. Tool output
+ * is not readable from a later tool's expression, so the node keeps it in the
+ * execution's own flow context, bound to the signed execution that created it.
+ */
+const REGISTERED_SOURCE_LEAD = 'totemRegisteredSourceLead';
+const REGISTERED_LEAD_ACTIONS = new Set(['update', 'archive', 'addNote']);
+const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
+type ExecutionAuthority = NonNullable<ReturnType<typeof resolvePublicApiExecutionContext>>;
+function flowContext(context: IExecuteFunctions): Record<string, unknown> | undefined {
+	return typeof context.getContext === 'function' ? context.getContext('flow') as Record<string, unknown> : undefined;
+}
+function rememberRegisteredSourceLead(context: IExecuteFunctions, authority: ExecutionAuthority, data: IDataObject): void {
+	const lead = data.lead;
+	if (data.object !== 'lead_source_mutation' || data.registered_lead_linked === false || !object(lead) || !validPublicId(lead.id, 'lead')) return;
+	const flow = flowContext(context);
+	if (flow) flow[REGISTERED_SOURCE_LEAD] = { version: 1, principalId: authority.principalId, apiTeamId: authority.apiTeamId,
+		executionId: authority.executionId, leadId: lead.id };
+}
+/**
+ * Manilva, 2026-12: an Agent copying a 69-character stage id truncated it and
+ * then changed one character. A hosted update may name the destination stage
+ * exactly instead; this reads the lead's current destinations (its board's
+ * stages and any permitted routing destination) and sends the one opaque id
+ * whose name matches, ignoring case and spacing. The API still decides
+ * whether that move is allowed. No match, or two, sends nothing.
+ */
+async function stageNamedExactly(context: IExecuteFunctions, input: { identity: TotemStudioV2Identity; authority: ExecutionAuthority;
+	leadId: string; name: string }, credentialType?: string): Promise<string> {
+	const comparable = (value: string) => value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+	const wanted = comparable(input.name);
+	const current = await executeTotemStudioV2Operation(context, { resource: 'crm', operation: 'context', identity: input.identity,
+		team: input.authority.apiTeamId, executionAuthority: input.authority, body: { lead_id: input.leadId } }, credentialType);
+	const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
+	const pipeline = object(current.data.pipeline) ? current.data.pipeline : {};
+	const destinations = [...list(object(pipeline.board) ? pipeline.board.stages : undefined),
+		...list(object(pipeline.routing) ? pipeline.routing.boards : undefined).flatMap(board => object(board) ? list(board.stages) : [])];
+	const matches = new Set(destinations.flatMap(stage => object(stage) && validPublicId(stage.id, 'stg') && typeof stage.name === 'string'
+		&& wanted && comparable(stage.name) === wanted ? [stage.id] : []));
+	if (matches.size !== 1) throw new TotemStudioV2ClientError('stage_not_found', undefined, true);
+	return [...matches][0]!;
+}
+function registeredSourceLead(context: IExecuteFunctions, authority: ExecutionAuthority | undefined): string {
+	// Only a hosted execution has one source lead; an integration names its own.
+	if (!authority) throw new TotemStudioV2ClientError('invalid_request', 400);
+	const saved = flowContext(context)?.[REGISTERED_SOURCE_LEAD];
+	if (!object(saved) || saved.version !== 1 || saved.principalId !== authority.principalId || saved.apiTeamId !== authority.apiTeamId
+		|| saved.executionId !== authority.executionId || !validPublicId(saved.leadId, 'lead'))
+		throw new TotemStudioV2ClientError('lead_not_registered', undefined, true);
+	return saved.leadId;
+}
+
+/**
+ * Names under which an Agent has carried, or plausibly carries, the single
+ * declared Fields object (observed: fields, body, string, Data). Only a value
+ * that is itself one JSON object counts; the API still validates every field.
+ */
+const FIELDS_ALIASES = [
+	'fields', 'FIELDS', 'Data', 'data', 'body', 'Body', 'payload', 'Payload', 'params', 'Params', 'parameters',
+	'input', 'Input', 'json', 'JSON', 'request', 'Request', 'patch', 'Patch', 'changes', 'Changes', 'update', 'Update',
+	// n8n refuses reserved $fromAI keys such as `arguments`.
+	'args', 'values', 'properties', 'object', 'string',
+];
+
+/**
+ * The Agent's values for these $fromAI keys. A key a future n8n release
+ * reserves reads as absent instead of failing the whole tool call.
+ */
+function agentArguments(context: IExecuteFunctions, index: number, names: string[]): unknown[] {
+	const read = (keys: string[]) => context.evaluateExpression(`{{ [${keys.map(key => `$fromAI('${key}')`).join(', ')}] }}`, index) as unknown[];
+	try {
+		return read(names);
+	} catch {
+		return names.map(name => {
+			try { return read([name])[0]; } catch { return undefined; }
+		});
+	}
+}
+
 interface PublicApiFieldsState {
 	fieldsArgumentMissing?: boolean;
 	canonicalChatLeadRegistration?: boolean;
+	/** The body came from a published Agent tool that declares Fields. */
+	agentFields?: boolean;
+}
+
+/**
+ * The workflow-fixed fields merged after the Agent's Fields by one of the three
+ * published template shapes, or undefined for any other expression.
+ */
+function fieldsTemplateFixed(expression: string): IDataObject | undefined {
+	if ((expression.match(/\$fromAI\(/gu) ?? []).length !== 1) return undefined;
+	if (expression.startsWith(`={{ ${STRING_FIELDS_PLACEHOLDER}`) && expression.endsWith("'string') }}")) return {};
+	const shapes: Array<[string, string]> = [
+		[`={{ JSON.stringify(({ ${HISTORICAL_FIELDS_PLACEHOLDER}`, ' })) }}'],
+		[`={{ (() => { const fields = JSON.parse(${STRING_FIELDS_PLACEHOLDER}`, ' }); })() }}'],
+	];
+	for (const [head, tail] of shapes) {
+		if (!expression.startsWith(head) || !expression.endsWith(tail)) continue;
+		const start = expression.lastIndexOf('...');
+		const fixed = start < head.length ? undefined : jsonObjectArgument(expression.slice(start + 3, -tail.length));
+		return fixed;
+	}
+	return undefined;
+}
+
+/** One JSON object carried as an object or as a JSON string, or undefined. */
+function jsonObjectArgument(value: unknown): IDataObject | undefined {
+	let parsed = value;
+	if (typeof value === 'string') {
+		try { parsed = JSON.parse(value); } catch { return undefined; }
+	}
+	return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as IDataObject : undefined;
 }
 
 function isCanonicalChatLeadRegistration(expression: string, resource: string, operation: string): boolean {
@@ -65,7 +179,7 @@ function isCanonicalChatLeadRegistration(expression: string, resource: string, o
 
 /** Input fields the Agent may emit flat instead of inside Fields, per published operation. */
 function flatFieldKeys(resource: string, operation: string): string[] {
-	if (resource === 'booking' && operation === 'forLead') return ['lead_id', 'from_at', 'to_at'];
+	if (resource === 'booking' && operation === 'forLead') return [...chatBookingSelectionFields, 'lead_id', 'from_at', 'to_at'];
 	if (resource === 'booking' && operation === 'availability')
 		return ['service_slug', 'option_label', 'lead_id', 'service_id', 'option', 'from_at', 'to_at', 'additional_services', 'party_size', 'resource_units', 'booking_page'];
 	// The booking writes that follow availability in the same turn. The Agent
@@ -77,6 +191,19 @@ function flatFieldKeys(resource: string, operation: string): string[] {
 	if (resource === 'library' && operation === 'list') return ['query', 'type', 'language', 'limit', 'cursor'];
 	if (resource === 'library' && operation === 'get') return ['reference'];
 	if (resource === 'library' && operation === 'send') return ['reference', 'expected_revision', 'conversation_id', 'caption'];
+	// CRM writes: an opt-out, correction or stage move sent flat must still land.
+	if (resource === 'lead' && operation === 'update')
+		return ['name', 'surname', 'phone', 'email', 'company', 'website', 'board', 'stage', 'tags', 'priority', 'estimated_value',
+			'assignees', 'status', 'follow_up_preference', 'date_of_birth', 'external_id', 'do_not_contact', 'email_opt_out'];
+	if (resource === 'lead' && operation === 'archive') return ['reason', 'detail'];
+	if (resource === 'task' && operation === 'create')
+		return ['title', 'body_markdown', 'priority', 'start_at', 'due_at', 'assigned_to_ids', 'owner_id', 'lead_id', 'tags', 'reminders'];
+	if (resource === 'referral' && operation === 'create') return ['name', 'phone', 'note', 'tags', 'consent', 'lead_id'];
+	if (resource === 'crm' && operation === 'handoff') return ['lead_id', 'office', 'board_id', 'summary', 'name', 'phone', 'email'];
+	if (resource === 'bookingPayment' && operation === 'get') return ['lead_id', 'reference'];
+	if (resource === 'bookingPayment' && operation === 'sendLink') return ['lead_id', 'reference', 'consent_confirmed'];
+	if (resource === 'catalog' && operation === 'search') return ['catalog', 'query', 'requested_start', 'party_size'];
+	if (resource === 'catalog' && operation === 'send') return ['catalog', 'variants', 'expected_revision', 'conversation_id', 'body_text'];
 	return [];
 }
 
@@ -104,26 +231,36 @@ function readPublicApiFields(
 	// Published Chat graphs declare Fields. Read only actual Agent placeholders,
 	// never merged workflow input.
 	if (isAgentToolExecution(context) && (stringFields || historicalFields)) {
+		state.agentFields = true;
 		state.canonicalChatLeadRegistration = isCanonicalChatLeadRegistration(expression, resource, operation);
-		const args = context.evaluateExpression(
-			"{{ ({ canonical: $fromAI('Fields'), lowercase: $fromAI('fields'), body: $fromAI('body'), string: $fromAI('string') }) }}", index,
-		) as { canonical?: unknown; lowercase?: unknown; body?: unknown; string?: unknown };
-		const aliases = [args.lowercase, args.body, args.string].filter(value => value !== undefined);
-		if (args.canonical === undefined && aliases.length) {
-			const [value] = aliases;
-			if (aliases.length !== 1 || typeof value !== 'string' && !(resource === 'library' && operation === 'send'))
-				throw new TotemStudioV2ClientError('invalid_request', 400);
-			const fields = publicApiFields(value, node);
-			return resource === 'lead' && operation === 'update' ? editableChatLeadFields(fields)
-				: operation === 'upsert' && expression.startsWith("={{ (() => { const fields = JSON.parse($fromAI('Fields',")
-				? { ...fields, origin: 'inbound', response_view: 'source' }
-				: fields;
+		const fixed = fieldsTemplateFixed(expression);
+		const registration = state.canonicalChatLeadRegistration
+			|| operation === 'upsert' && expression.startsWith("={{ (() => { const fields = JSON.parse($fromAI('Fields',");
+		const editable = (body: IDataObject) => resource === 'lead' && operation === 'update' ? editableChatLeadFields(body) : body;
+		// Exactly the body the published template builds, from whatever form the
+		// Agent used for its one JSON object.
+		const finish = (fields: IDataObject) =>
+			editable({ ...fields, ...(fixed ?? {}), ...(registration ? CHAT_LEAD_REGISTRATION_FIELDS : {}) });
+		const [canonical, ...aliasValues] = agentArguments(context, index, ['Fields', ...FIELDS_ALIASES]);
+		if (canonical !== undefined && canonical !== null) {
+			// An unrecognized template keeps its own evaluation.
+			if (fixed === undefined) return editable(publicApiFields(read(), node));
+			// Chat53/54 declare an object and Chat55+ a JSON string; providers deliver
+			// either. A spread string or a parsed object must never reach the API.
+			const fields = jsonObjectArgument(canonical);
+			if (!fields) throw new TotemStudioV2ClientError('tool_arguments_missing', undefined, true);
+			return finish(fields);
 		}
-		// The Agent also emits flat arguments for some published tools.
-		// Read only this operation's input fields from the tool invocation. The
-		// API still validates values, current execution and ownership.
+		// Totem Studio ES, 2026-11-29: a Chat53/54 Agent sent an opt-out as
+		// { Data: { do_not_contact: true } }; the spread of the missing Fields sent {}.
+		const aliases = aliasValues.map(jsonObjectArgument).filter((value): value is IDataObject => value !== undefined);
+		if (new Set(aliases.map(value => JSON.stringify(value))).size > 1) throw new TotemStudioV2ClientError('invalid_request', 400);
+		if (aliases.length) return finish(aliases[0]);
+		// The Agent also emits flat arguments. Read only this operation's input
+		// fields from the tool invocation. The API still validates values,
+		// current execution and ownership.
 		const flatKeys = state.canonicalChatLeadRegistration ? CHAT_LEAD_FLAT_KEYS : flatFieldKeys(resource, operation);
-		if (args.canonical === undefined && flatKeys.length) {
+		if (flatKeys.length) {
 			const flat = context.evaluateExpression(
 				`{{ ({ ${flatKeys.map(key => `${key}: $fromAI('${key}')`).join(', ')} }) }}`, index,
 			) as IDataObject;
@@ -135,16 +272,14 @@ function readPublicApiFields(
 				if (!hasContact) throw new TotemStudioV2ClientError('tool_arguments_missing', undefined, true);
 				return { ...fields, ...CHAT_LEAD_REGISTRATION_FIELDS };
 			}
-			if (Object.keys(fields).length) return fields;
+			if (Object.keys(fields).length) return finish(fields);
 		}
-		if (args.canonical === undefined) {
-			// Chat55+ requires Fields, so its absence is never a valid empty body.
-			if (stringFields) throw new TotemStudioV2ClientError('tool_arguments_missing', undefined, true);
-			// Chat53/54 spreads a missing Fields into {}; only the business
-			// contract can tell an intentional empty body from a lost one.
-			state.fieldsArgumentMissing = true;
-		}
-		if (resource === 'lead' && operation === 'update') return editableChatLeadFields(publicApiFields(read(), node));
+		// Chat55+ requires Fields, so its absence is never a valid empty body.
+		if (stringFields) throw new TotemStudioV2ClientError('tool_arguments_missing', undefined, true);
+		// Chat53/54 spreads a missing Fields into {}; the write and business
+		// contracts below tell an intentional empty body from a lost one.
+		state.fieldsArgumentMissing = true;
+		return editable(publicApiFields(read(), node));
 	}
 	return publicApiFields(read(), node);
 }
@@ -491,6 +626,7 @@ export async function executeTotemPublicApi(
 	for (let index = 0; index < context.getInputData().length; index++) {
 		let write: ReturnType<typeof preparePublicApiWrite> | undefined;
 		let acceptedOperationId: string | undefined;
+		let reconcileBooking: (() => Promise<IDataObject>) | undefined;
 		const fieldsState: PublicApiFieldsState = {};
 		try {
 			const get = (name: string, fallback?: string | number | boolean) =>
@@ -520,15 +656,20 @@ export async function executeTotemPublicApi(
 			const team = registration.team ? text(selectedTeamParameter) : undefined;
 			if (team && !validPublicId(team, 'team'))
 				throw new TotemStudioV2ClientError('invalid_request', 400);
-			const id = registration.idPrefix ? text(get('recordId')) : undefined;
-			if (registration.idPrefix && !validPublicId(id, registration.idPrefix))
+			const rawRecordId = registration.idPrefix ? get('recordId', '') : undefined;
+			// An Agent's lead action that names no lead takes the one this execution registered.
+			const registeredLead = resource === 'lead' && REGISTERED_LEAD_ACTIONS.has(operation) && isAgentToolExecution(context)
+				&& (rawRecordId === undefined || rawRecordId === null || typeof rawRecordId === 'string' && !cleanString(rawRecordId));
+			let id = registration.idPrefix && !registeredLead ? text(rawRecordId) : undefined;
+			if (registration.idPrefix && !registeredLead && !validPublicId(id, registration.idPrefix))
 				throw new TotemStudioV2ClientError('invalid_request', 400);
 			const note = registration.note ? text(get('noteId'), 256) : undefined;
 			if (note && !validPublicId(note, 'note', 256)) throw new TotemStudioV2ClientError('invalid_request', 400);
 			const rawIfMatch = registration.conditional || registration.sourceCondition ? get('ifMatch', '') : undefined;
 			const ifMatch = rawIfMatch === '' ? undefined : rawIfMatch;
-			if (registration.conditional && !(registration.bookingAction ? validBookingActionEtag(ifMatch)
-				: registration.customValues ? validCustomValuesEtag(ifMatch) : validResourceEtag(ifMatch, note ?? id)))
+			const validCondition = (target: string | undefined) => !registration.conditional || (registration.bookingAction ? validBookingActionEtag(ifMatch)
+				: registration.customValues ? validCustomValuesEtag(ifMatch) : validResourceEtag(ifMatch, note ?? target));
+			if (!registeredLead && !validCondition(id))
 				throw new TotemStudioV2ClientError('invalid_request', 400);
 			let body = registration.body === 'empty' ? {}
 				: registration.body === 'fields' || registration.kind === 'mutation' && registration.method !== 'DELETE'
@@ -553,7 +694,11 @@ export async function executeTotemPublicApi(
 				}
 			}
 			const businessOperation = registration.endpoint ?? registration.apiOperation;
-			if (fieldsState.fieldsArgumentMissing && businessOperation
+			// No published Agent write takes an empty body: a lost or empty Fields is
+			// answered locally so the Agent can correct it, never sent as {}.
+			const emptyAgentWrite = fieldsState.agentFields && (registration.kind === 'mutation' || registration.kind === 'operation')
+				&& (!body || Object.keys(body).length === 0);
+			if (emptyAgentWrite || fieldsState.fieldsArgumentMissing && businessOperation
 				&& !validBusinessRequest(businessOperation, body, true) && !validBusinessRequest(businessOperation, body, false))
 				throw new TotemStudioV2ClientError('tool_arguments_missing', undefined, true);
 			if (registration.sourceCondition && ifMatch !== undefined && !validSourceEtag(ifMatch, body?.lead_id))
@@ -570,8 +715,8 @@ export async function executeTotemPublicApi(
 			const maxWaitSeconds = wait === true ? Number(get('maxWaitSeconds', 20)) : 20;
 			if (typeof wait !== 'boolean' || wait && (!Number.isInteger(maxWaitSeconds) || maxWaitSeconds < 1 || maxWaitSeconds > 60))
 				throw new TotemStudioV2ClientError('invalid_request', 400);
-			const intent = { resource, operation, ...(team ? { team } : {}), ...(id ? { id } : {}), ...(note ? { note } : {}), ...(ifMatch ? { ifMatch } : {}), ...(body ? { body } : {}) };
-			if (registration.kind === 'mutation' || registration.idempotency)
+			let intent: IDataObject = { resource, operation, ...(team ? { team } : {}), ...(id ? { id } : {}), ...(note ? { note } : {}), ...(ifMatch ? { ifMatch } : {}), ...(body ? { body } : {}) };
+			if (!registeredLead && (registration.kind === 'mutation' || registration.idempotency))
 				preflightPublicApiWrite(context, index, intent, get('idempotencyKey', ''));
 			let value: string | undefined;
 			if (registration.kind === 'search') {
@@ -610,8 +755,30 @@ export async function executeTotemPublicApi(
 				? text(selectedTeamParameter) : team;
 			const executionAuthority = resolvePublicApiExecutionContext(context, index,
 				get('automationWriteContext', INHERIT_TOTEM_EXECUTION_CONTEXT), identity, selectedExecutionTeam);
+			if (businessOperation === 'bookings.forLead' && fieldsState.agentFields && !body?.service_slug
+				&& isHostedChatBookingTool(context, executionAuthority, 'verify')) throw new TotemStudioV2ClientError('tool_arguments_missing', undefined, true);
+			if (registeredLead) {
+				id = registeredSourceLead(context, executionAuthority);
+				if (!validCondition(id)) throw new TotemStudioV2ClientError('invalid_request', 400);
+				intent = { ...intent, id };
+				if (registration.kind === 'mutation' || registration.idempotency)
+					preflightPublicApiWrite(context, index, intent, get('idempotencyKey', ''));
+			}
+			if (resource === 'lead' && operation === 'update' && executionAuthority && id && body
+				&& typeof body.stage === 'string' && !validPublicId(body.stage, 'stg')) {
+				body = { ...body, stage: await stageNamedExactly(context, { identity, authority: executionAuthority, leadId: id, name: body.stage }, options.credentialType) };
+				intent = { ...intent, body };
+			}
 			if (registration.kind === 'mutation' || registration.idempotency)
 				write = preparePublicApiWrite(context, index, intent, get('idempotencyKey', ''), executionAuthority);
+			const selectedBooking = fieldsState.agentFields && registration.endpoint === 'bookings.create' && body?.service_slug
+				&& body.starts_at_business && isHostedChatBookingTool(context, executionAuthority, 'book') ? bookingSelection(body) : undefined;
+			if (selectedBooking && executionAuthority) {
+				const team = executionAuthority.apiTeamId;
+				reconcileBooking = () => reconcileSelectedBooking(selectedBooking, team, () =>
+					executeTotemStudioV2Operation(context, { resource: 'booking', operation: 'forLead', team, identity,
+						executionAuthority, body: selectedBooking }, options.credentialType));
+			}
 			let response = await executeTotemStudioV2Operation(
 				context,
 				{
@@ -631,13 +798,26 @@ export async function executeTotemPublicApi(
 				options.credentialType,
 			);
 			if (response.data.object === 'operation' && validPublicId(response.data.id, 'op')) acceptedOperationId = response.data.id;
+			if (resource === 'lead' && operation === 'upsert' && executionAuthority) rememberRegisteredSourceLead(context, executionAuthority, response.data);
 			let observation: PublicApiOperationObservation | undefined;
+			let bookingReconciliation: IDataObject | undefined;
 			if (wait && acceptedOperationId) {
-				const waited = await waitForPublicApiOperation(response, { maxWaitSeconds,
-					read: (id, observationTimeoutMs) => executeTotemStudioV2Operation(context, { resource: 'operation', operation: 'get', id, identity,
-						observationTimeoutMs, ...(team ? { team } : {}), ...(executionAuthority ? { executionAuthority } : {}) }, options.credentialType) });
+				const read = (id: string, observationTimeoutMs: number) => executeTotemStudioV2Operation(context, { resource: 'operation', operation: 'get', id, identity,
+					observationTimeoutMs, ...(team ? { team } : {}), ...(executionAuthority ? { executionAuthority } : {}) }, options.credentialType);
+				const legacyChatWait = selectedBooking && maxWaitSeconds === 20 && String(context.getNode().parameters.toolDescription).includes('Waits up to 20 seconds for this same operation.');
+				const waited = await waitForPublicApiOperation(response, { maxWaitSeconds: legacyChatWait ? 60 : maxWaitSeconds, read });
 				response = waited;
 				observation = waited.observation;
+				if (reconcileBooking && needsBookingReconciliation(response.data)) {
+					try {
+						const current = await read(acceptedOperationId, 5_000);
+						if (current.data.endpoint === response.data.endpoint) {
+							response = current;
+							observation = undefined;
+						}
+					} catch { /* Preserve the last observed operation and consult the selected appointment. */ }
+					if (needsBookingReconciliation(response.data)) bookingReconciliation = await reconcileBooking();
+				}
 			}
 			const read = async (resource: 'library' | 'attachment', operation: 'prepared' | 'resolve', reference: string) => {
 				const selectedTeam = team ?? executionAuthority?.apiTeamId;
@@ -673,6 +853,7 @@ export async function executeTotemPublicApi(
 					...(response.etag ? { etag: response.etag } : {}),
 					...(write ? { idempotencyKey: write.key } : {}),
 					...(observation ? { observation: { status: observation.status, code: observation.code } } : {}),
+					...(bookingReconciliation ? { bookingReconciliation } : {}),
 					...(visitorResponse ? { visitorResponse: visitorResponse as unknown as IDataObject } : {}),
 				},
 				pairedItem: { item: index },
@@ -682,6 +863,7 @@ export async function executeTotemPublicApi(
 				: totemStudioV2ErrorCause(error) ?? new TotemStudioV2ClientError('gateway_unavailable', undefined, true);
 			if (write && safeError.code === 'outcome_unknown') write.unknown = true;
 			const result = buildTotemStudioV2ErrorResult(safeError);
+			if (reconcileBooking && safeError.code === 'outcome_unknown') result.bookingReconciliation = await reconcileBooking();
 			if (fieldsState.canonicalChatLeadRegistration) result.message = String(result.message) + HUMAN_CALLBACK_GUIDANCE;
 			if (write) result.idempotencyKey = write.key;
 			if (acceptedOperationId) result.operationId = acceptedOperationId;
