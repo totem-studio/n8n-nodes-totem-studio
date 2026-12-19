@@ -17,8 +17,8 @@ const sameFields = (a, b) => JSON.stringify(Object.entries(a ?? {}).sort()) === 
 // snapshot. These inspected tools retain the canonical host's security patches.
 export const PUBLIC_QA_HOST_MANIFEST = {
 	name: 'totem-public-package-qa-host', version: '1.0.0', private: true,
-	devDependencies: { '@n8n/node-cli': '0.58.9', eslint: '9.29.0', 'n8n-core': '2.49.9', 'n8n-workflow': '2.49.7' },
-	overrides: { 'fast-xml-parser@4.4.1': '4.5.7', 'qs@6.16.0': '6.16.1' },
+	devDependencies: { '@n8n/node-cli': '1.6.5', eslint: '9.29.0', 'n8n-core': '3.6.6', 'n8n-workflow': '3.6.2' },
+	overrides: { 'fast-xml-parser@4.4.1': '4.5.7', 'qs@6.16.0': '6.17.2' },
 };
 
 /** Write only a new, caller-selected external host. Installing its lock is an explicit separate step. */
@@ -60,7 +60,7 @@ async function assertQaHost(directory) {
 		const installed = JSON.parse(await readFile(join(host, 'node_modules', name, 'package.json'), 'utf8'));
 		assert.equal(installed.version, version, `QA host ${name} does not match its declared version`);
 	}
-	for (const [name, version] of [['axios', '1.20.0'], ['qs', '6.16.1'], ['fast-xml-parser', '4.5.7']]) {
+	for (const [name, version] of [['axios', '1.20.0'], ['qs', '6.17.2'], ['fast-xml-parser', '4.5.7']]) {
 		const installed = JSON.parse(await readFile(join(host, 'node_modules', name, 'package.json'), 'utf8'));
 		assert.equal(installed.version, version, `QA host must retain its ${name} security patch`);
 	}
