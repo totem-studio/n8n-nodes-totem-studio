@@ -301,7 +301,7 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "38ef9b7dac0f27a5267a44edeb4045b82ba16cf48e32bc3906fd559f2da05002"
+      "sha256": "c15b9109327cfe84e4a23c6b9fd0b8d0d97e37bd2b5f71f6dde542591183ff7e"
     },
     {
       "path": "package.json",
@@ -309,7 +309,7 @@
     },
     {
       "path": "public/qa-host-package-lock.json",
-      "sha256": "4e8ef5e89e3e99a96dd8073b0eef752f39ecf3838f23b97dd80e9c49fe017ba1"
+      "sha256": "ec8bd459dc89f4ee94cb5d85ce340484f771af6fc483318d735706777ea4d2f9"
     },
     {
       "path": "scripts/build-public-package.mjs",
